@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Sent - sendroom</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+    <script type="module" crossorigin src="/assets/sent.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/api.js">
+    <link rel="modulepreload" crossorigin href="/assets/dom.js">
+    <link rel="modulepreload" crossorigin href="/assets/account.js">
+    <link rel="modulepreload" crossorigin href="/assets/confirm.js">
+    <link rel="stylesheet" crossorigin href="/assets/page.css">
+  </head>
+  <body>
+    <header class="bar">
+      <a class="home" href="/"><img src="/assets/logo.svg" width="32" height="32" alt=""><span>sendroom</span></a>
+      <nav class="pages" aria-label="Pages">
+        <a href="/">Send</a>
+        <a href="/requests">Requests</a>
+        <a href="/sent" aria-current="page">Sent</a>
+        <button class="quiet" id="leave" type="button">Sign out</button>
+      </nav>
+    </header>
+    <main>
+      <h1>Sent</h1>
+      <p class="problem" id="problem" role="alert"></p>
+      <p class="muted" id="state" role="status">Loading</p>
+      <ul class="items" id="items"></ul>
+    </main>
+  </body>
+</html>

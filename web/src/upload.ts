@@ -1,0 +1,290 @@
+import { Encrypter } from 'age-encryption';
+import {
+  bytes,
+  insist,
+  once,
+  type Persistence,
+  parse,
+  readTransfer,
+  refusal,
+  type Transfer,
+  url,
+} from './api.ts';
+import { encode, enter, hash, newId, newSecret } from './encoding.ts';
+import { type Entry, newIndex, recipientOf, sealIndex, seconds, total } from './list.ts';
+import { ChangedError, Interruption, Refusal } from './problem.ts';
+import { padded } from './size.ts';
+
+const pieceBytes = 16 * 1024 * 1024;
+const smallBody = 512 * 1024;
+const readBytes = 1024 * 1024;
+const quiet = 90_000;
+
+export type Item = { readonly path: string; readonly file: File };
+
+/** Where the transfer goes: to a link of its own, or to the request that somebody made. */
+export type Target =
+  | {
+      readonly kind: 'link';
+      readonly keep: number;
+      readonly downloads: number;
+      readonly password: string;
+    }
+  | {
+      readonly kind: 'request';
+      readonly id: string;
+      readonly proof: string;
+      readonly recipient: string;
+    };
+
+export type Order = { readonly items: readonly Item[]; readonly target: Target };
+
+export type Progress = { readonly done: number; readonly all: number; readonly waits: boolean };
+
+export type Sent = {
+  readonly id: string;
+  readonly secret: Uint8Array;
+  readonly expires: Date;
+};
+
+/** Gives the files one after the other, and zeros up to the padded length, without ever holding much. */
+function contentOf(items: readonly Item[], size: number): ReadableStream<Uint8Array> {
+  let number = 0;
+  let offset = 0;
+  let given = 0;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        while (number < items.length && offset >= (items[number]?.file.size ?? 0)) {
+          number += 1;
+          offset = 0;
+        }
+        const item = items[number];
+        let block: Uint8Array;
+        if (item === undefined) {
+          block = new Uint8Array(Math.min(readBytes, size - given));
+        } else {
+          const end = Math.min(offset + readBytes, item.file.size);
+          block = await read(item, offset, end);
+          offset = end;
+        }
+        given += block.length;
+        if (block.length > 0) {
+          controller.enqueue(block);
+        }
+        if (given >= size) {
+          controller.close();
+        }
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
+async function read({ path, file }: Item, from: number, to: number): Promise<Uint8Array> {
+  try {
+    const block = new Uint8Array(await file.slice(from, to).arrayBuffer());
+    if (block.length === to - from) {
+      return block;
+    }
+  } catch (cause) {
+    throw new ChangedError(path, { cause });
+  }
+  throw new ChangedError(path);
+}
+
+/** Takes sealed bytes out of a stream, so many at a time, with something in front. */
+function pieces(start: Uint8Array, stream: ReadableStream<Uint8Array>): () => Promise<Blob> {
+  const reader = stream.getReader();
+  let rest: Uint8Array | undefined = start;
+  return async () => {
+    const piece: Uint8Array<ArrayBuffer>[] = [];
+    let room = pieceBytes;
+    while (room > 0) {
+      rest ??= (await reader.read()).value;
+      if (rest === undefined) {
+        break;
+      }
+      const part: Uint8Array = rest.subarray(0, room);
+      piece.push(new Uint8Array(part));
+      room -= part.length;
+      rest = part.length < rest.length ? rest.subarray(part.length) : undefined;
+    }
+    return new Blob(piece);
+  };
+}
+
+type Sending = {
+  readonly id: string;
+  readonly proof: string;
+  readonly size: number;
+  readonly progress: (state: Progress) => void;
+  readonly persistence: Persistence;
+};
+
+/** Sends a body. Only XMLHttpRequest says in every browser how much of it is on its way. */
+function patch(sending: Sending, offset: number, body: Blob): Promise<Transfer> {
+  const { id, proof, size, progress, persistence } = sending;
+  return new Promise((done, fail) => {
+    const request = new XMLHttpRequest();
+    let watch = setTimeout(() => request.abort(), quiet);
+    const moves = () => {
+      clearTimeout(watch);
+      watch = setTimeout(() => request.abort(), quiet);
+    };
+    const stop = () => request.abort();
+    request.open('PATCH', url(`transfers/${id}/upload`));
+    request.setRequestHeader('Authorization', `Bearer ${proof}`);
+    request.setRequestHeader('Upload-Offset', String(offset));
+    request.setRequestHeader('Content-Type', 'application/octet-stream');
+    request.upload.addEventListener('progress', ({ loaded }) => {
+      moves();
+      progress({ done: offset + loaded, all: size, waits: false });
+    });
+    request.addEventListener('loadend', () => {
+      clearTimeout(watch);
+      persistence.signal?.removeEventListener('abort', stop);
+      if (request.status === 0) {
+        fail(new Interruption('the connection broke'));
+      } else if (request.status === 200) {
+        try {
+          done(readTransfer(parse(new TextEncoder().encode(request.responseText))));
+        } catch (error) {
+          fail(error);
+        }
+      } else {
+        const after = request.getResponseHeader('Retry-After');
+        fail(refusal(request.status, request.responseText, after));
+      }
+    });
+    persistence.signal?.addEventListener('abort', stop);
+    request.send(body);
+  });
+}
+
+async function stateOf({ id, proof, persistence }: Sending): Promise<Transfer> {
+  return readTransfer(
+    parse(await once({ path: `transfers/${id}/upload`, proof, signal: persistence.signal })),
+  );
+}
+
+/** Sends one piece. It stays in memory until all of it arrived, so that whatever goes again is the same. */
+async function place(sending: Sending, start: number, piece: Blob): Promise<Transfer | undefined> {
+  const end = start + piece.size;
+  let received = start;
+  let most = pieceBytes;
+  let state: Transfer | undefined;
+  await insist(
+    async (moved) => {
+      while (received < end) {
+        const from = received - start;
+        try {
+          state = await patch(sending, received, piece.slice(from, from + most));
+        } catch (error) {
+          if (isTooLarge(error) && most > smallBody) {
+            most = smallBody;
+            continue;
+          }
+          const broken = error instanceof Interruption;
+          if (!broken && !(error instanceof Refusal && error.kind === 'offset')) {
+            throw error;
+          }
+          // Something may have arrived without an answer. Only the server knows.
+          state = await stateOf(sending);
+          if (broken && state.received === received) {
+            throw error;
+          }
+        }
+        if (state.received <= received || state.received > end) {
+          throw new Refusal('strange', 200);
+        }
+        received = state.received;
+        moved();
+      }
+    },
+    {
+      ...sending.persistence,
+      waits: () => sending.progress({ done: received, all: sending.size, waits: true }),
+    },
+  );
+  return state;
+}
+
+/** A proxy takes no more than so much at once. The server itself says it in another way. */
+function isTooLarge(error: unknown): boolean {
+  return error instanceof Refusal && error.status === 413 && error.kind === 'strange';
+}
+
+async function announce(target: Target, id: string, sizes: object, access: string): Promise<void> {
+  const own = target.kind === 'link';
+  await bytes({
+    method: 'PUT',
+    path: own ? `transfers/${id}` : `requests/${target.id}/transfers/${id}`,
+    ...(!own && { proof: target.proof }),
+    json: own
+      ? { ...sizes, access_hash: hash(access), keep: target.keep, downloads: target.downloads }
+      : sizes,
+  });
+}
+
+export async function upload(
+  { items, target }: Order,
+  progress: (state: Progress) => void,
+  persistence: Persistence = {},
+): Promise<Sent> {
+  const files = items.map(
+    ({ path, file }): Entry => ({
+      path,
+      size: file.size,
+      modified: seconds(new Date(file.lastModified)),
+    }),
+  );
+  const secret = newSecret();
+  const room = await enter(secret, target.kind === 'link' ? target.password : '');
+  const index = await newIndex(files, new Date());
+  const outside = target.kind === 'link' ? await recipientOf(room.identity) : target.recipient;
+  const list = await sealIndex(index, outside);
+
+  const sealer = new Encrypter();
+  sealer.addRecipient(await recipientOf(index.identity));
+  const length = padded(total(files));
+  const sealed = await sealer.encrypt(contentOf(items, length));
+
+  const id = newId();
+  const proof = encode(newSecret());
+  const size = list.length + sealed.size(length);
+  const sending = { id, proof, size, progress, persistence };
+  await announce(
+    target,
+    id,
+    { size, index_size: list.length, upload_hash: hash(proof) },
+    room.access,
+  );
+
+  const take = pieces(list, sealed);
+  let state: Transfer | undefined;
+  let start = 0;
+  try {
+    // The next piece is sealed while this one is on its way.
+    for (let next = take(); ; ) {
+      const piece = await next;
+      if (piece.size === 0) {
+        break;
+      }
+      next = take();
+      next.catch(() => undefined);
+      state = await place(sending, start, piece);
+      start += piece.size;
+    }
+  } catch (error) {
+    if (error instanceof ChangedError || persistence.signal?.aborted) {
+      // Nobody can complete it. When this does not arrive, the server forgets it by itself.
+      await once({ method: 'DELETE', path: `transfers/${id}`, proof }).catch(() => undefined);
+    }
+    throw error;
+  }
+  if (state === undefined || state.received !== state.size) {
+    throw new Refusal('strange', 200);
+  }
+  return { id, secret, expires: state.expires };
+}

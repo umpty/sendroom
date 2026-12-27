@@ -38,7 +38,11 @@ In another terminal, make a key for everybody who may send:
 sendroom key add anna
 ```
 
-On the machine of Anna, with the key that this printed:
+Anna opens `http://127.0.0.1:8080`, signs in with the key that this printed, chooses files and gets a link. Whoever opens the link saves the files, one by one or all of them as an archive. Neither of them needs anything but a browser.
+
+### On the command line
+
+On the machine of Anna:
 
 ```sh
 sendroom login http://127.0.0.1:8080
@@ -76,7 +80,7 @@ sendroom delete b4sqnx6u3lf2sdh6qcgvt25dla
 sendroom request --title 'Photos of the trip' --expires 14d
 ```
 
-It prints two links. Give the first one away: with `sendroom send --to-request` its holder sends you files without a key. The second one opens them, with `sendroom get`. Keep it, because nobody can make it again.
+Or on the page `Requests`. That gives two links. Give the first one away: its holder sends you files without a key, in a browser or with `sendroom send --to-request`. The second one opens them, in a browser or with `sendroom get`. Keep it, because nobody can make it again.
 
 ### What is encrypted
 
@@ -84,6 +88,7 @@ The files are sealed on the machine of the sender, as [age](https://age-encrypti
 
 - The server learns a rounded size, times and network addresses. It does not learn the names, the number or the exact size of the files, or whether there is a password. [The whole list](docs/format.md#what-the-server-learns).
 - Everybody with the link can download. The password helps when the link gets into the wrong hands.
+- In a browser you trust the server with one more thing: the page itself. A server that was taken over could send a page that passes the key on. The command does not have this problem, because it does not come from the server.
 - Files are out of reach at the second they expire, and deleted from the disk within half a minute.
 
 ## Configuration

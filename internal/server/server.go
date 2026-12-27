@@ -15,6 +15,7 @@ import (
 
 	"github.com/umpty/sendroom/internal/api"
 	"github.com/umpty/sendroom/internal/door"
+	"github.com/umpty/sendroom/internal/site"
 	"github.com/umpty/sendroom/internal/vault"
 	"github.com/umpty/sendroom/internal/visitor"
 )
@@ -54,6 +55,11 @@ func Run(ctx context.Context, settings *Settings, version string, log *slog.Logg
 func (s *server) run(ctx context.Context, version string) error {
 	var config net.ListenConfig
 
+	handler, err := s.handler()
+	if err != nil {
+		return err
+	}
+
 	listener, err := config.Listen(ctx, "tcp", s.settings.Listen)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
@@ -66,7 +72,7 @@ func (s *server) run(ctx context.Context, version string) error {
 	}
 
 	return s.serve(ctx, door.Listen(listener, connections), &http.Server{
-		Handler:           s.handler(),
+		Handler:           handler,
 		ConnContext:       door.Context,
 		ConnState:         door.State,
 		ReadHeaderTimeout: headTime,
@@ -119,13 +125,21 @@ func (s *server) serve(ctx context.Context, listener net.Listener, serving *http
 	return problem
 }
 
-func (s *server) handler() http.Handler {
+func (s *server) handler() (http.Handler, error) {
+	interfaces := api.New(&api.Options{Vault: s.vault, Longest: s.settings.Longest, Now: time.Now, Log: s.log})
+
+	pages, err := site.New(interfaces.SignedIn)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // it says that it is about the pages
+	}
+
 	mux := http.NewServeMux()
-	mux.Handle(api.Prefix, api.New(&api.Options{Vault: s.vault, Longest: s.settings.Longest, Now: time.Now, Log: s.log}))
+	mux.Handle("/", pages)
+	mux.Handle(api.Prefix, interfaces)
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { say(writer, "ok\n") })
 	mux.HandleFunc("GET /readyz", s.ready)
 
-	return s.prompt(headers(mux))
+	return s.prompt(headers(mux)), nil
 }
 
 // prompt gives every request little time. Whatever may take longer says so when it is known who asks.

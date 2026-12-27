@@ -21,12 +21,24 @@ The command talks to the server, and to the files of its user.
 | `internal/door` | Limiting connections | |
 | `internal/visitor` | Telling visitors apart, and what each can spend | |
 | `internal/api` | HTTP: who asks, limits, answers. [openapi.json](openapi.json) | `vault`, `share`, `door`, `visitor`, `format` for names |
-| `internal/server` | Settings, wiring, start and stop | `api`, `vault`, `door` |
+| `internal/site` | The pages, as they were built, with their headers | |
+| `internal/server` | Settings, wiring, start and stop | `api`, `site`, `vault`, `door` |
 | `internal/client` | Sending and receiving, going on after a break | `format`, `disk`, the messages of `api` |
 | `internal/visible`, `internal/console` | Text on a terminal | |
 | `cmd/sendroom` | Commands and exit codes | all of them |
 
 The server never opens anything: `vault` and `api` have no key.
+
+The pages are in `web/`, with the same split:
+
+| Part | Responsible for |
+|---|---|
+| `link`, `list`, `size`, `encoding` | The format, a second time. Both sides are tested with the same vectors in `internal/format/testdata` |
+| `content`, `zip`, `job` | Opening pieces, and putting files into an archive while they arrive |
+| `api`, `problem` | Asking the server, trying again, one word for each thing that can go wrong |
+| `upload.worker` | Sealing and sending, away from the page |
+| `download.worker`, `disk.worker` | Saving, see [below](#saving-in-a-browser) |
+| `pages/`, `sender`, `received`, `dom` | What is on the screen |
 
 ## Concurrency
 
@@ -62,6 +74,16 @@ A transfer that is not complete is deleted 24 hours after its last byte.
 1. The receiver shows the proof and reads the sealed list. That does not count.
 2. It chooses a random ticket and shows its hash. That counts as one download. The same hash again does not count again, so a lost answer costs nothing.
 3. With the ticket it reads the content, any part of it and as often as needed. A download ends when the receiver says so, or an hour after its last byte. After the last one the transfer is deleted.
+
+### Saving in a browser
+
+No page can write a file where the user wants it, in all browsers. There are three ways, and the page takes the first one that works:
+
+1. **As a stream.** A service worker for `/download/` answers a request for the file with the opened bytes, while they arrive. The browser saves it as any other download. Not in browsers of Apple, which collect such an answer and never save it.
+2. **Over the disk.** A worker writes the opened bytes to the private storage of the page, and the page hands that file to the browser. It needs room for the file twice. The copy is deleted after some minutes, or when somebody opens a page an hour later or more.
+3. **In memory**, up to 256 MB.
+
+Otherwise the page says that the file is too large for this browser, and shows the command.
 
 ### Deleting
 

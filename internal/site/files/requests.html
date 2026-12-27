@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Requests - sendroom</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+    <script type="module" crossorigin src="/assets/requests.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/api.js">
+    <link rel="modulepreload" crossorigin href="/assets/dom.js">
+    <link rel="modulepreload" crossorigin href="/assets/base.js">
+    <link rel="modulepreload" crossorigin href="/assets/encoding.js">
+    <link rel="modulepreload" crossorigin href="/assets/link.js">
+    <link rel="modulepreload" crossorigin href="/assets/list.js">
+    <link rel="modulepreload" crossorigin href="/assets/account.js">
+    <link rel="modulepreload" crossorigin href="/assets/confirm.js">
+    <link rel="stylesheet" crossorigin href="/assets/page.css">
+  </head>
+  <body>
+    <header class="bar">
+      <a class="home" href="/"><img src="/assets/logo.svg" width="32" height="32" alt=""><span>sendroom</span></a>
+      <nav class="pages" aria-label="Pages">
+        <a href="/">Send</a>
+        <a href="/requests" aria-current="page">Requests</a>
+        <a href="/sent">Sent</a>
+        <button class="quiet" id="leave" type="button">Sign out</button>
+      </nav>
+    </header>
+    <main>
+      <h1>Ask for files</h1>
+      <form class="form">
+        <div class="field"><label for="title">Title</label><input id="title" type="text" maxlength="200" autocomplete="off"></div>
+        <div class="field">
+          <label for="keep">Open for</label
+          ><select id="keep">
+            <option value="3600">1 hour</option>
+            <option value="86400">1 day</option>
+            <option value="259200">3 days</option>
+            <option value="604800" selected>7 days</option>
+            <option value="1209600">14 days</option>
+            <option value="2592000">30 days</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="size">Room</label
+          ><select id="size">
+            <option value="1000000000">1 GB</option>
+            <option value="10000000000" selected>10 GB</option>
+            <option value="100000000000">100 GB</option>
+            <option value="1000000000000">1 TB</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="count">Uploads</label
+          ><select id="count">
+            <option value="1">1</option>
+            <option value="10" selected>10</option>
+            <option value="100">100</option>
+            <option value="1000">1000</option>
+          </select>
+        </div>
+        <p class="problem" id="problem" role="alert"></p>
+        <div><button class="button" id="make" type="submit">Make links</button></div>
+      </form>
+      <section class="progress" id="made" aria-label="New links" hidden></section>
+      <h2>Requests</h2>
+      <p class="muted" id="state" role="status">Loading</p>
+      <ul class="items" id="items"></ul>
+    </main>
+  </body>
+</html>
