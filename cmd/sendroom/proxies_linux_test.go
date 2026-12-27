@@ -44,16 +44,6 @@ func block(t *testing.T, after string) string {
 	return regexp.MustCompile("(?s)```[a-z]*\n(.*?)```").FindStringSubmatch(rest)[1]
 }
 
-// line returns a setting that the README names between other words.
-func line(t *testing.T, setting string) string {
-	t.Helper()
-
-	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
-	check(t, err)
-
-	return regexp.MustCompile("`(" + setting + " [^`]+)`").FindStringSubmatch(string(readme))[1]
-}
-
 // certificate makes one for this machine that signs itself.
 func certificate(t *testing.T, directory string) (certificate, secret string) {
 	t.Helper()
@@ -108,10 +98,11 @@ func nginx(t *testing.T, room *world) string {
 	server := "server {\nlisten 8443 ssl;\nserver_name localhost;\nssl_certificate " + certificate + ";\nssl_certificate_key " + secret + ";\n" + lines + "}\n"
 	content := strings.Replace(string(installed), "include /etc/nginx/conf.d/*.conf;", server, 1)
 	content = regexp.MustCompile(`(?m)^(user|pid|error_log) .*$|access_log .*;`).ReplaceAllString(content, "")
-	content = regexp.MustCompile(`worker_connections +\d+;`).ReplaceAllString(content, line(t, "worker_connections"))
+	// A small server has one processor.
+	content = regexp.MustCompile(`worker_processes .*;`).ReplaceAllString(content, "worker_processes 1;")
 
 	file := filepath.Join(directory, "nginx.conf")
-	check(t, os.WriteFile(file, []byte(line(t, "worker_rlimit_nofile")+"\npid "+filepath.Join(directory, "pid")+";\n"+content), 0o600)) //nolint:gosec // the test made the directory
+	check(t, os.WriteFile(file, []byte("pid "+filepath.Join(directory, "pid")+";\n"+content), 0o600)) //nolint:gosec // the test made the directory
 	start(t, nil, "nginx", "-c", file, "-e", "stderr", "-g", "daemon off;")
 
 	return certificate
@@ -176,7 +167,7 @@ func TestStrangersDoNotStopTheOthersBehindAProxy(t *testing.T) { //nolint:parall
 				secret := room.must("", key, "add", "me")
 				root := proxy(t, room)
 				trust := &tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12}
-				client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: trust}}
+				client := &http.Client{Timeout: patience, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: trust}}
 
 				room.address, room.more = proxiedURL, []string{"SSL_CERT_FILE=" + root}
 

@@ -64,7 +64,7 @@ A state is written to a new file, flushed and renamed. An answer that says that 
 ### Sending
 
 1. The sender makes the secrets, seals the list of files, and announces both sizes. The server takes the room for it, or says that there is none. Nothing was sent until here.
-2. The sealed bytes go up in pieces of 16 MiB, each at an offset. What arrives before a connection breaks stays. Then the sender asks where the server is, and goes on from there.
+2. The sealed bytes go up in requests of 512 KiB to 16 MiB, each at an offset. A quick connection sends more at a time, so that each takes some seconds at most, because a proxy may limit the time of a request. What arrives before a connection breaks stays. Then the sender asks where the server is, and goes on from there.
 3. With the last byte the time starts to run.
 
 A transfer that is not complete is deleted 24 hours after its last byte.
@@ -149,6 +149,8 @@ These stay with strangers:
 
 - Whoever knows the id of a transfer, from ten addresses or more, can use up its wrong tries for a day. Then nobody begins a download of it until some come back, one in about 15 minutes. The id is in the link, and in the logs of a proxy.
 - New connections in such numbers that 500 of them come before a request is complete, which is 5,000 a second when the sender is 100 ms away. That needs a firewall in front.
+
+`cmd/sendroom/strangers_test.go` begins 1500 connections a second in five ways, and signs in, sends and receives beside them. `scripts/proxies.sh` does the same through Caddy and nginx, with the settings of the README.
 
 ## Constraints
 
