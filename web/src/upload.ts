@@ -206,7 +206,8 @@ async function place(
             throw error;
           }
         }
-        if (state.received <= received || state.received > end) {
+        const other = state.id !== sending.id || state.size !== sending.size;
+        if (other || state.received <= received || state.received > end) {
           throw new Refusal('strange', 200);
         }
         received = state.received;

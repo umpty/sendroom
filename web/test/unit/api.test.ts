@@ -92,6 +92,12 @@ test('tries again until the patience ends', async () => {
     throw new Interruption('gone');
   };
   await expect(api.insist(never, { patience: 0 })).rejects.toThrow('gone');
+
+  // The page slept for a day in the middle of the first try.
+  const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(Date.now() - 86_400_000);
+  count = 1;
+  expect(await api.insist(often)).toBe(3);
+  clock.mockRestore();
   await expect(
     api.insist(async () => {
       throw new Refusal('gone', 404);

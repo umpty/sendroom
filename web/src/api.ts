@@ -5,6 +5,7 @@ const prefix = '/api/v1/';
 const answerTime = 60_000;
 const firstPause = 500;
 const longestPause = 30_000;
+const longestTry = 2 * 60_000;
 
 /** How long something is tried again while nothing gets through. */
 const patience = 15 * 60_000;
@@ -121,19 +122,22 @@ export async function insist<T>(
   attempt: (progress: () => void) => Promise<T>,
   { signal, patience: limit = patience, waits }: Persistence = {},
 ): Promise<T> {
-  let last = Date.now();
+  // A clock would also count the time in which the browser stopped the page, and then give up as soon as it is back.
+  let spent = 0;
   let pause = firstPause;
   const progress = () => {
-    last = Date.now();
+    spent = 0;
     pause = firstPause;
   };
   while (true) {
+    const began = Date.now();
     try {
       return await attempt(progress);
     } catch (error) {
       signal?.throwIfAborted();
       const wait = Math.max(pause, error instanceof Refusal ? error.after : 0);
-      if (!passes(error) || Date.now() - last + wait > limit) {
+      spent += Math.min(Date.now() - began, longestTry) + wait;
+      if (!passes(error) || spent > limit) {
         throw error;
       }
       waits?.(error);

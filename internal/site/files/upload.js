@@ -139,7 +139,7 @@ async function place(sending, pace, start, piece) {
 				state = await stateOf(sending);
 				if (broken && state.received === received) throw error;
 			}
-			if (state.received <= received || state.received > end) throw new Refusal("strange", 200);
+			if (state.id !== sending.id || state.size !== sending.size || state.received <= received || state.received > end) throw new Refusal("strange", 200);
 			received = state.received;
 			moved();
 		}

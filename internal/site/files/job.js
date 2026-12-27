@@ -15,12 +15,17 @@ function headerEnd(start) {
 async function openContent(source, persistence = {}) {
 	const { id, ticket, size, identity } = source;
 	const path = `transfers/${id}/content`;
-	const get = (from, to) => bytes({
-		path,
-		proof: ticket,
-		range: [from, to],
-		signal: persistence.signal
-	}, persistence);
+	const get = async (from, to) => {
+		const call = {
+			path,
+			proof: ticket,
+			range: [from, to],
+			signal: persistence.signal
+		};
+		const part = await bytes(call, persistence);
+		if (part.length !== to - from) throw new ListError("damaged");
+		return part;
+	};
 	const start = await get(0, Math.min(headerWindow, size));
 	const end = headerEnd(start);
 	const decrypter = new Decrypter();
