@@ -1170,7 +1170,7 @@
         "schema": {
           "type": "string"
         },
-        "description": "The last name of the page before"
+        "description": "What `next` was in the page before"
       },
       "offset": {
         "name": "Upload-Offset",

@@ -136,7 +136,7 @@ Nothing that is shared is taken by a request before it is known who it belongs t
 | Shared | All of it | What a stranger can take | What is kept apart |
 |---|---|---|---|
 | Connections | 2000 | Any, until somebody needs one: then one goes that nobody claimed, of the address that has the most of them, the oldest | Claimed ones, at most 1500: 500 by uploads, 750 by downloads, 250 by other requests with a key. So at least 500 can be given away |
-| Uploads at once | 500 | None. Somebody with the link of a request gets 100 for that request | 100 for each key |
+| Uploads at once | 350 with a key, 150 to requests | None. Somebody with the link of a request gets 50 of the 150 | 100 for each key |
 | Downloads at once | 750 | None. Somebody with a link gets 50 for that transfer | |
 | Memory | 256 KB for an upload, 32 KB for a download | A head of up to 16 KB for each connection | |
 | Time | | 10 seconds for a head, 10 for a small body | An upload or a download may take as long as it needs, while something moves within 60 seconds |

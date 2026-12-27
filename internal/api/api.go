@@ -31,8 +31,10 @@ const (
 	quietTime = 60 * time.Second
 
 	// What is claimed by all of these together is less than the connections that a server has.
-	allUploads   = 500
+	allUploads   = 350
 	keyUploads   = 100
+	allInvited   = 150
+	eachInvited  = 50
 	allDownloads = 750
 	eachDownload = 50
 	allOthers    = 250
@@ -58,7 +60,8 @@ type API struct {
 	options Options
 	mux     *http.ServeMux
 
-	uploads, downloads, others *share.Places
+	// invited are uploads to requests, whose links anybody may have by now.
+	uploads, invited, downloads, others *share.Places
 
 	// guesses are wrong proofs, counted for each visitor and for each transfer.
 	guesses, targets *visitor.Purse
@@ -69,7 +72,7 @@ func New(options *Options) *API {
 	api := &API{
 		options: *options,
 		mux:     http.NewServeMux(),
-		uploads: share.New(allUploads, keyUploads), downloads: share.New(allDownloads, eachDownload), others: share.New(allOthers, eachOther),
+		uploads: share.New(allUploads, keyUploads), invited: share.New(allInvited, eachInvited), downloads: share.New(allDownloads, eachDownload), others: share.New(allOthers, eachOther),
 		guesses: visitor.NewPurse(visitorGuesses, visitorRefill), targets: visitor.NewPurse(transferGuesses, transferRefill),
 	}
 

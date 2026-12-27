@@ -754,10 +754,11 @@ func TestADownloadThatWasCutWhileItNamedItsFiles(t *testing.T) {
 	}) != nil)
 	assert.OK(t, os.Remove(filepath.Join(target, "d")))
 
-	// One has its name already.
-	parts := assert.Must(filepath.Glob(filepath.Join(target, ".sendroom-*", "part-0")))(t)
+	// One has its name already, and another one has both, because giving a name takes two steps.
+	parts := assert.Must(filepath.Glob(filepath.Join(target, ".sendroom-*", "part-*")))(t)
 	assert.OK(t, os.Mkdir(filepath.Join(target, "d"), 0o700))
 	assert.OK(t, os.Rename(parts[0], filepath.Join(target, "d", "x")))
+	assert.OK(t, os.Link(parts[1], filepath.Join(target, "d", "y")))
 	assert.OK(t, received.Save(t.Context(), target, func(int64, int64) { t.Error("nothing has to come again") }))
 	assert.OK(t, os.Chtimes(filepath.Join(target, "d", "x"), time.Time{}, received.Index.Files[0].Modified))
 	same(t, target, room.files)
