@@ -3,3 +3,4 @@ extend-exclude = ["internal/site/files/*"]
 
 [default.extend-words]
 Encrypter = "Encrypter"
+UDID = "UDID"

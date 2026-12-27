@@ -80,10 +80,10 @@ A transfer that is not complete is deleted 24 hours after its last byte.
 No page can write a file where the user wants it, in all browsers. There are three ways, and the page takes the first one that works:
 
 1. **As a stream.** A service worker for `/download/` answers a request for the file with the opened bytes, while they arrive. The browser saves it as any other download. Not in browsers of Apple, which collect such an answer and never save it.
-2. **Over the disk.** A worker writes the opened bytes to the private storage of the page, and the page hands that file to the browser. It needs room for the file twice. The copy is deleted after some minutes, or when somebody opens a page an hour later or more.
+2. **Over the disk.** A worker writes the opened bytes to the private storage of the page, and the page hands that file to the browser. It needs room for the file twice. The copy is deleted after a quarter of an hour, because nobody tells the page when the browser is done, or when somebody opens a page an hour later or more.
 3. **In memory**, up to 256 MB.
 
-Otherwise the page says that the file is too large for this browser, and shows the command.
+Otherwise the page says that the file is too large for this browser, and shows the command. [browsers.md](browsers.md) has what was measured.
 
 ### Deleting
 
@@ -150,7 +150,7 @@ These stay with strangers:
 - Whoever knows the id of a transfer, from ten addresses or more, can use up its wrong tries for a day. Then nobody begins a download of it until some come back, one in about 15 minutes. The id is in the link, and in the logs of a proxy.
 - New connections in such numbers that 500 of them come before a request is complete, which is 5,000 a second when the sender is 100 ms away. That needs a firewall in front.
 
-`cmd/sendroom/strangers_test.go` begins 1500 connections a second in five ways, and signs in, sends and receives beside them. `scripts/proxies.sh` does the same through Caddy and nginx, with the settings of the README.
+`cmd/sendroom/strangers_linux_test.go` begins 1500 connections a second in five ways, and signs in, sends and receives beside them. `scripts/proxies.sh` does the same through Caddy and nginx, with the settings of the README.
 
 ## Constraints
 

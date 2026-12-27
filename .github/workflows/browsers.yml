@@ -1,0 +1,66 @@
+name: browsers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  large:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: ubuntu-latest, browser: chrome }
+          - { on: ubuntu-latest, browser: firefox }
+          - { on: macos-latest, browser: safari }
+          - { on: macos-latest, browser: iphone }
+    name: ${{ matrix.browser }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    env:
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+      - run: |
+          npm ci
+          cd .. && CGO_ENABLED=0 go build -o web/test-results/sendroom ./cmd/sendroom
+          df -h .
+        working-directory: web
+      - if: runner.os == 'macOS'
+        run: |
+          sudo safaridriver --enable
+          test "$BROWSER" = iphone || exit 0
+          device=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl list devices available | grep "$device"
+          xcrun simctl bootstatus "$device" -b
+          for name in com.apple.mobilesafari com.apple.Safari; do
+            xcrun simctl spawn "$device" defaults write "$name" AllowRemoteAutomation -bool true
+            xcrun simctl spawn "$device" defaults write "$name" WebKitDeveloperExtrasEnabledPreferenceKey -bool true
+          done
+          for _ in 1 2 3 4 5; do xcrun simctl openurl "$device" https://example.com && break; sleep 30; done
+          sleep 60
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - run: |
+          node test/large/browser.ts "$BROWSER" 100 20
+          node test/large/browser.ts "$BROWSER" 5000 400
+        working-directory: web
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.browser }}
+          path: web/test-results/large

@@ -62,7 +62,9 @@ export function draw(
     const progress = (done: number, waits: boolean) => meter.set(done, job.size, waits);
     await busy(save(job, way, { progress, signal: stop.signal }));
     meter.set(job.size, job.size, false);
-    going.replaceChildren(make('p', { role: 'status' }, `Saved ${visible(job.name)}`));
+    // Only a stream is over when the page is done. The rest the browser copies by itself, and it may ask first.
+    const over = way === 'stream' ? 'Saved' : 'Check your downloads for';
+    going.replaceChildren(make('p', { role: 'status' }, `${over} ${visible(job.name)}`));
   };
 
   const saves = (label: string, name: string, chosen: readonly Packed[], archive: string) => {

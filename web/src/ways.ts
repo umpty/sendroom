@@ -4,7 +4,7 @@ import { beside, trusted } from './trusted.ts';
 
 /** After how long nobody needs what a download left in the storage of the page. */
 export const oldAfter = 60 * 60_000;
-const copyTime = 2 * 60_000;
+const copyTime = 15 * 60_000;
 const slowDisk = 20_000;
 const awake = 10_000;
 const startTime = 15_000;

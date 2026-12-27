@@ -21,9 +21,7 @@ jobs:
       packages: ${{ needs.repo.outputs.packages }}
   web:
     needs: repo
-    uses: umpty/.github/.github/workflows/web.yml@main
-    with:
-      directory: web
+    uses: ./.github/workflows/web.yml
   build:
     needs: [repo, check, web]
     runs-on: ubuntu-latest

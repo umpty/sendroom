@@ -95,4 +95,4 @@ In [architecture.md](architecture.md#threats).
 - With a full disk nothing is accepted that does not fit, and what is there stays.
 - 1500 unfinished connections a second do not stop somebody who has a key or a link, also through the proxies of the README.
 - Every page works in WebKit, Firefox and Chromium at 390, 1024 and 1440 px, light and dark, with the keyboard, with no finding of the accessibility check.
-- What each browser can save, and up to which size, is measured in the real ones and written down.
+- What each browser can save, and up to which size, is measured in the real ones and [written down](browsers.md).

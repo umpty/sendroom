@@ -5,5 +5,5 @@
     "lib": ["es2025", "dom", "dom.iterable"],
     "types": ["node"]
   },
-  "include": ["*.config.ts", "test/e2e"]
+  "include": ["*.config.ts", "test/e2e", "test/large"]
 }

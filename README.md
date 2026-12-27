@@ -67,7 +67,7 @@ In another terminal, make a key for everybody who may send:
 sendroom key add anna
 ```
 
-Anna opens `http://127.0.0.1:8080`, signs in with the key that this printed, chooses files and gets a link. Whoever opens the link saves the files, one by one or all of them as an archive. Neither of them needs anything but a browser.
+Anna opens `http://127.0.0.1:8080`, signs in with the key that this printed, chooses files and gets a link. Whoever opens the link saves the files, one by one or all of them as an archive. Neither of them needs anything but a browser. Files of 5 GB went through Chrome, Firefox and Safari without filling the memory. [What was measured](docs/browsers.md). What a browser sends goes on after a break as long as its page stays open.
 
 ### On the command line
 
@@ -177,6 +177,8 @@ Every option of `sendroom serve` is also a variable. An option wins.
 | `SENDROOM_MAX_EXPIRY` | `--max-expiry` | `30d` | Longest time that files can be kept |
 | `SENDROOM_MAX_STORAGE` | `--max-storage` | `0` | Most room for all files together, 0 for no limit but the disk |
 | `SENDROOM_MIN_FREE` | `--min-free` | `1G` | Take no files when the disk would have less free than this |
+
+To back up or move a server, stop it and copy the directory of the data. Everything is in there.
 
 The command reads `SENDROOM_SERVER` and `SENDROOM_KEY` instead of what `sendroom login` stored.
 

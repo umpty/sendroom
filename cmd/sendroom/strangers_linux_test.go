@@ -1,18 +1,21 @@
 package main_test
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// These tests attack a server from outside, in every way that needs neither a key nor a link.
+// These tests attack a server from outside, in every way that needs neither a key nor a link. Other systems than Linux
+// refuse connections by themselves when so many come at once.
 
 // storm opens connections that send the start of a request and then nothing.
 type storm struct {
@@ -148,12 +151,49 @@ func ordinary(t *testing.T, room *world, client *http.Client, secret string) {
 	t.Logf("longest sign in %v, 50 MB there and back %v", longest.Round(time.Millisecond), time.Since(began).Round(time.Millisecond))
 }
 
-func TestStrangersDoNotStopTheOthers(t *testing.T) {
+// open counts what the server holds: files and connections.
+func (w *world) open() int {
+	w.t.Helper()
+
+	held, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", w.server.Process.Pid))
+	check(w.t, err)
+
+	return len(held)
+}
+
+func TestLetsGoOfWhoeverLeft(t *testing.T) {
 	t.Parallel()
 
-	if runtime.GOOS != "linux" {
-		t.Skip("other systems refuse connections by themselves when so many come at once")
+	room := newWorld(t)
+	room.login()
+
+	path := room.file("large.bin", 100*megabyte)
+	link := []string{"SENDROOM_LINK=" + strings.TrimSpace(room.must("", send, path))}
+
+	wait(t, "the first ones to leave", func() bool { return room.open() < 12 })
+
+	before := room.open()
+
+	for range 10 {
+		for _, command := range []*exec.Cmd{
+			room.command([]string{"XDG_STATE_HOME=" + t.TempDir()}, send, path),
+			room.command(link, get, output, t.TempDir()),
+		} {
+			check(t, command.Start())
+			time.Sleep(60 * time.Millisecond)
+			check(t, command.Process.Kill())
+
+			if command.Wait() == nil {
+				t.Log("one was done already")
+			}
+		}
 	}
+
+	wait(t, "everybody else to leave", func() bool { return room.open() <= before })
+}
+
+func TestStrangersDoNotStopTheOthers(t *testing.T) {
+	t.Parallel()
 
 	for _, test := range storms() {
 		t.Run(test.name, func(t *testing.T) {
@@ -168,7 +208,7 @@ func TestStrangersDoNotStopTheOthers(t *testing.T) {
 
 			time.Sleep(3 * time.Second)
 			ordinary(t, room, &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, strings.TrimSpace(room.must("", key, "add", "page")))
-			t.Logf("%d unfinished ones in a second", stop())
+			t.Logf("%d unfinished ones in a second, memory of the server %d MB", stop(), peak(t, room.server.Process.Pid))
 		})
 	}
 }

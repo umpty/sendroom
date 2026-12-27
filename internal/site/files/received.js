@@ -6,7 +6,7 @@ import { r as openIndex, s as total } from "./list.js";
 import { i as busy, n as trusted, r as Meter, t as beside } from "./trusted.js";
 // src/ways.ts
 var oldAfter = 36e5;
-var copyTime = 12e4;
+var copyTime = 9e5;
 var slowDisk = 2e4;
 var awake = 1e4;
 var startTime = 15e3;
@@ -197,7 +197,8 @@ function draw({ transfer, index }, access, problem, counted = () => void 0) {
 			signal: stop.signal
 		}));
 		meter.set(job.size, job.size, false);
-		going.replaceChildren(make("p", { role: "status" }, `Saved ${visible(job.name)}`));
+		const over = way === "stream" ? "Saved" : "Check your downloads for";
+		going.replaceChildren(make("p", { role: "status" }, `${over} ${visible(job.name)}`));
 	};
 	const saves = (label, name, chosen, archive) => {
 		const button = make("button", {
