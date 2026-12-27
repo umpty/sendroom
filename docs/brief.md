@@ -64,7 +64,7 @@ The installer, Homebrew or the container image, from the table in [updates.md](h
 
 ## Budgets
 
-Measured on a Linux worker of GitHub with 4 processors, server and command on the same machine, unless it says otherwise.
+Measured on a Linux worker of GitHub with 4 processors, server and command on the same machine. All files are in memory (`/dev/shm`), because the disk of a worker takes only about 150 MB a second.
 
 | Budget | Target | Measured by |
 |---|---|---|
