@@ -231,6 +231,8 @@ func (r *Received) Begun(directory string) bool {
 
 // Save writes the files into a directory. None of them has its name before all of them are complete.
 func (r *Received) Save(ctx context.Context, directory string, progress func(done, all int64)) error {
+	made := missing(directory)
+
 	if err := os.MkdirAll(directory, room); err != nil { //nolint:gosec // the umask of the user decides, as for every program
 		return plain(directory, err)
 	}
@@ -241,9 +243,30 @@ func (r *Received) Save(ctx context.Context, directory string, progress func(don
 	}
 
 	one := &arrival{Received: r, target: target, work: workPrefix + r.Transfer.ID, progress: progress}
-	err = one.save(ctx, directory)
+	err = errors.Join(one.save(ctx, directory), target.Close())
+	if err != nil {
+		for _, empty := range made {
+			// One that holds what the next run needs refuses to go.
+			if os.Remove(empty) != nil {
+				break
+			}
+		}
+	}
 
-	return errors.Join(err, target.Close())
+	return err
+}
+
+// missing lists a directory and those above it that are not there yet, the innermost first.
+func missing(directory string) []string {
+	var found []string
+
+	for at := filepath.Clean(directory); ; at = filepath.Dir(at) {
+		if _, err := os.Lstat(at); !errors.Is(err, os.ErrNotExist) {
+			return found
+		}
+
+		found = append(found, at)
+	}
 }
 
 func (a *arrival) save(ctx context.Context, directory string) error {

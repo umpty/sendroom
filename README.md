@@ -101,7 +101,7 @@ sendroom delete b4sqnx6u3lf2sdh6qcgvt25dla
 
 - An upload or a download that was stopped goes on where it was when the same command runs again. A connection that breaks is tried again for 15 minutes.
 - Links, keys and passwords are never arguments, because others on the machine can read those. They are asked for, read from the standard input, or taken from `SENDROOM_LINK`, `SENDROOM_KEY` and `SENDROOM_PASSWORD`.
-- With `--downloads 1` the only download can be taken up again for an hour after its last byte, by the same command or in the same tab. After that the file is gone.
+- With `--downloads 1` the only download can be taken up again for an hour after its last byte, by the same command or in the same tab. After that the file is gone. On a full disk a new download with a limited number cannot start, because it cannot be counted.
 - `sendroom help <command>` describes every option, the JSON output and the exit codes.
 
 ### Ask somebody for files
@@ -116,7 +116,7 @@ Or on the page `Requests`. That gives two links. Give the first one away: its ho
 
 The files are sealed on the machine of the sender, as [age](https://age-encryption.org) files, and opened on that of the receiver. The key is the part of the link after `#`, which never goes to the server.
 
-- The server learns a rounded size, times and network addresses. It does not learn the names, the number or the exact size of the files, or whether there is a password. [The whole list](docs/format.md#what-the-server-learns).
+- The server learns a rounded size, times and network addresses. It does not learn the names, the number or the exact size of the files, or whether there is a password until somebody types a wrong one. [The whole list](docs/format.md#what-the-server-learns).
 - Everybody with the link can download. The password helps when the link gets into the wrong hands. Whoever has the link but not the password can still keep others from starting a download, by typing wrong ones all the time.
 - In a browser you trust the server with one more thing: the page itself. A server that was taken over could send a page that passes the key on. The command does not have this problem, because it does not come from the server.
 - Files are out of reach at the second they expire, and deleted from the disk within half a minute.

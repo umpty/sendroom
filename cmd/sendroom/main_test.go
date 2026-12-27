@@ -1,11 +1,16 @@
 package main_test
 
 import (
+	"crypto/hkdf"
+	"crypto/sha256"
+	"encoding/base32"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -154,6 +159,72 @@ func TestSaysWhetherADownloadGoesOn(t *testing.T) {
 	if getting.Wait() != nil {
 		contains(t, "stopped", stderr.String(), advice)
 	}
+}
+
+// known is the proof that somebody has a link, whatever its password is. docs/format.md says how it is made.
+func known(t *testing.T, link string) string {
+	t.Helper()
+
+	_, typed, _ := strings.Cut(strings.TrimSpace(link), "#k")
+
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(typed))
+	check(t, err)
+
+	proof, err := hkdf.Key(sha256.New, secret, nil, "sendroom/v1/link", 32)
+	check(t, err)
+
+	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(proof))
+}
+
+func TestTheOnlyDownloadGoesOnWhateverOthersTry(t *testing.T) {
+	t.Parallel()
+
+	room := newWorld(t)
+	room.login()
+
+	path := room.file("a", 300*megabyte)
+	link := room.must("", send, "--downloads", "1", path)
+	target := t.TempDir()
+	getting := room.command([]string{"SENDROOM_LINK=" + strings.TrimSpace(link)}, get, output, target)
+	prepare(getting)
+	check(t, getting.Start())
+	wait(t, "a part of the download", func() bool {
+		found, err := filepath.Glob(filepath.Join(target, ".sendroom-*", "part-0"))
+		check(t, err)
+
+		return len(found) > 0
+	})
+	check(t, getting.Process.Kill())
+
+	if getting.Wait() == nil {
+		t.Skip("the download was faster than this test")
+	}
+
+	_, rest, _ := strings.Cut(link, "/t/")
+	id, _, _ := strings.Cut(rest, "#")
+	proof := known(t, link)
+	status := 0
+
+	for number := range 101 {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, room.address+"/api/v1/transfers/"+id, http.NoBody)
+		check(t, err)
+		request.Header.Set("Authorization", "Bearer "+proof+".wrong")
+		request.Header.Set("X-Forwarded-For", "198.51.100."+strconv.Itoa(number))
+
+		response, err := http.DefaultClient.Do(request)
+		check(t, err)
+		check(t, response.Body.Close())
+
+		status = response.StatusCode
+	}
+
+	if status != http.StatusTooManyRequests {
+		t.Fatalf("the wrong passwords are not used up: %d", status)
+	}
+
+	contains(t, "somebody else", room.run(link, get, output, t.TempDir()).stderr, "too many wrong passwords")
+	room.must(link, get, output, target)
+	room.same(path, filepath.Join(target, "a"))
 }
 
 func TestPasswords(t *testing.T) {
