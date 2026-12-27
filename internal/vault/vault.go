@@ -12,8 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -41,8 +43,10 @@ const (
 var (
 	ErrGone    = errors.New("there is nothing here, or not any more")
 	ErrDenied  = errors.New("the proof is wrong")
+	ErrTyped   = errors.New("the password is wrong")
 	ErrTaken   = errors.New("this name is taken")
 	ErrFull    = errors.New("the server has no room for this")
+	ErrShare   = errors.New("one key cannot take more of the room, others have one too")
 	ErrOffset  = errors.New("the upload is at another place")
 	ErrLong    = errors.New("more bytes than were announced")
 	ErrPartial = errors.New("the upload is not complete")
@@ -60,8 +64,11 @@ type Options struct {
 	MaxStorage int64
 	// MinFree is what stays free on the disk.
 	MinFree int64
-	Now     func() time.Time
-	Log     *slog.Logger
+	// KeyShare is how much of all room the transfers of one key can take, in percent, when there are more keys. Zero is
+	// all of it.
+	KeyShare int64
+	Now      func() time.Time
+	Log      *slog.Logger
 }
 
 // Vault is an open directory.
@@ -164,10 +171,15 @@ func (v *Vault) loadRequests() error {
 	}
 
 	for _, entry := range entries {
-		id, found := strings.CutSuffix(entry.Name(), ".json")
-		if !found {
-			// What a write that was cut short left behind.
+		if disk.Unfinished(entry.Name()) {
 			v.discard(v.path(requestsName, entry.Name()))
+
+			continue
+		}
+
+		id, found := strings.CutSuffix(entry.Name(), ".json")
+		if !found || !isName(id) {
+			v.foreign(v.path(requestsName, entry.Name()))
 
 			continue
 		}
@@ -193,6 +205,12 @@ func (v *Vault) loadTransfers() error {
 		id := entry.Name()
 		state := &Transfer{}
 
+		if !entry.IsDir() || !isName(id) {
+			v.foreign(v.path(transfersName, id))
+
+			continue
+		}
+
 		err := disk.ReadJSON(v.path(transfersName, id, stateFile), state)
 		if errors.Is(err, os.ErrNotExist) {
 			// It was being made or being deleted. In both cases nobody was told that it is there.
@@ -214,6 +232,14 @@ func (v *Vault) loadTransfers() error {
 	}
 
 	return nil
+}
+
+// isName tells whether the server made a file or a directory of this name.
+func isName(text string) bool { return regexp.MustCompile(`^[a-z2-7]{26}$`).MatchString(text) }
+
+// foreign leaves something alone that the server did not make, such as what a file manager writes everywhere.
+func (v *Vault) foreign(path string) {
+	v.options.Log.Warn("this does not belong to sendroom and is left alone", "path", path)
 }
 
 // discard removes something that nobody knows, and says so when it stays.
@@ -290,6 +316,41 @@ type Usage struct {
 	Used int64
 	// Left is how much can still be sent.
 	Left int64
+}
+
+// Allowance is how much a key can still send.
+func (v *Vault) Allowance(owner string) (int64, error) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+
+	usage, err := v.measure()
+	if err != nil {
+		return 0, err
+	}
+
+	left, err := v.share(owner, usage)
+
+	return min(usage.Left, left), err
+}
+
+// share is how much a key can still take before others have too little. The caller holds the mutex.
+func (v *Vault) share(owner string, usage Usage) (int64, error) {
+	const all = 100
+
+	keys, err := v.Keys.List()
+	if err != nil || len(keys) < 2 || v.options.KeyShare == 0 {
+		return math.MaxInt64, err
+	}
+
+	var held int64
+
+	for _, one := range v.transfers {
+		if one.Owner == owner {
+			held += one.Size
+		}
+	}
+
+	return max((usage.Used+usage.Left)/all*v.options.KeyShare-held, 0), nil
 }
 
 // Usage measures the disk.

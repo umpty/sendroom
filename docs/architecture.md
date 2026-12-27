@@ -64,7 +64,7 @@ A state is written to a new file, flushed and renamed. An answer that says that 
 ### Sending
 
 1. The sender makes the secrets, seals the list of files, and announces both sizes. The server takes the room for it, or says that there is none. Nothing was sent until here.
-2. The sealed bytes go up in requests of 512 KiB to 16 MiB, each at an offset. A quick connection sends more at a time, so that each takes some seconds at most, because a proxy may limit the time of a request. What arrives before a connection breaks stays. Then the sender asks where the server is, and goes on from there.
+2. The sealed bytes go up in requests of 64 KiB to 16 MiB, each at an offset. A quick connection sends more at a time, so that each takes some seconds at most, because a proxy may limit the time of a request. What arrives before a connection breaks stays. The command sends frames of 16 KiB over HTTP/2, because a proxy passes nothing of a frame on before it has all of it. Then the sender asks where the server is, and goes on from there.
 3. With the last byte the time starts to run.
 
 A transfer that is not complete is deleted 24 hours after its last byte.
@@ -72,8 +72,8 @@ A transfer that is not complete is deleted 24 hours after its last byte.
 ### Receiving
 
 1. The receiver shows the proof and reads the sealed list. That does not count.
-2. It chooses a random ticket and shows its hash. That counts as one download. The same hash again does not count again, so a lost answer costs nothing.
-3. With the ticket it reads the content, any part of it and as often as needed. A download ends when the receiver says so, or an hour after its last byte. After the last one the transfer is deleted.
+2. It chooses a random ticket, writes it down, and shows its hash. That counts as one download. The same hash again does not count again, so a lost answer costs nothing.
+3. With the ticket it reads the content, any part of it and as often as needed. A page keeps the ticket for its tab, so opening it again goes on with the same download. A download ends when the receiver says so, or an hour after its last byte. After the last one the transfer is deleted.
 
 ### Saving in a browser
 
@@ -87,7 +87,7 @@ Otherwise the page says that the file is too large for this browser, and shows t
 
 ### Deleting
 
-A transfer that is over is refused from that moment on, and deleted from the disk within 30 seconds. A download that is under way ends. The state goes first, so nothing brings the transfer back when the server is killed in between. When the disk refuses, that is in the log and tried again. Deleting a file does not wipe the blocks of the disk, and does not reach into backups. What stays there is sealed, and its key was never on the server.
+A transfer that is over is refused from that moment on, and deleted from the disk within 30 seconds. A download that is under way ends. The state goes first, so nothing brings the transfer back when the server is killed in between. When the disk refuses, that is in the log and tried again. All of this works on a full disk: signing in and deleting do not wait for something to be written. Deleting a file does not wipe the blocks of the disk, and does not reach into backups. What stays there is sealed, and its key was never on the server.
 
 ## Answers
 
@@ -98,6 +98,7 @@ Every refusal is `application/problem+json` with one of these types:
 | `urn:sendroom:invalid` | 400, 411 | The request is wrong |
 | `urn:sendroom:sign-in` | 401 | A key is needed |
 | `urn:sendroom:denied` | 403 | The proof is wrong |
+| `urn:sendroom:wrong-password` | 403 | The proof of the link is right, that of the password is not |
 | `urn:sendroom:foreign-site` | 403 | Another site made the browser ask |
 | `urn:sendroom:insecure` | 403 | Signing in needs HTTPS |
 | `urn:sendroom:gone` | 404 | It is not there, or not any more |
@@ -110,6 +111,7 @@ Every refusal is `application/problem+json` with one of these types:
 | `urn:sendroom:busy`, `urn:sendroom:too-many-tries` | 429 | Try again after `Retry-After` |
 | `urn:sendroom:failure` | 500 | The log of the server says why |
 | `urn:sendroom:no-room` | 507 | The disk or the storage is full |
+| `urn:sendroom:key-full` | 507 | The key has its part of the room |
 
 ## Threats
 
@@ -118,9 +120,9 @@ What the sealed bytes protect against is in [format.md](format.md#what-this-prot
 | Asset | Entry point | Trust boundary | Threat | Defence |
 |---|---|---|---|---|
 | Room on the disk | `PUT /transfers`, `PUT /requests/.../transfers` | Internet | Using the server as free storage | Only a key, or the link of a request that somebody with a key made, within its limits |
-| Room on the disk | The same | Key to server | Filling the disk | All of the room is taken before the first byte, with what other uploads still need. A part of the disk stays free. What is not finished goes after a day |
+| Room on the disk | The same | Key to server | Filling the disk | All of the room is taken before the first byte, with what other uploads still need. A part of the disk stays free. What is not finished goes after a day. With more than one key, one takes at most half of the room, or what `--key-share` says |
 | Transfers | Paths and proofs | Internet | Guessing | Ids of 128 bits, proofs of 256. Only hashes are stored, and compared in constant time |
-| A password | The proof to read | Whoever has the link | Trying passwords | 10 wrong ones in 10 minutes for each visitor, 100 a day for each transfer. A page or a program needs 128 MB of memory for each |
+| A password | The proof to read | Whoever has the link | Trying passwords | 10 wrong ones in 10 minutes for each visitor, 100 a day for each transfer, which only somebody with the link can use up. A page or a program needs 128 MB of memory for each |
 | The server | All paths | Internet | Holding every connection, memory or place | [Shares](#shares) |
 | Files of the user | Names in the list of files | Sender to receiver | A name that leads out of the directory, replaces a file or deceives the eye | Names are checked by the format and again by the system, files are written below an open directory (`os.Root`), nothing is written over, characters that cannot be seen are shown as escapes |
 | Files of the user | `sendroom get` | Server to receiver | Content that is not what was sent | No file has its name before all of them are complete and opened |
@@ -140,14 +142,15 @@ Nothing that is shared is taken by a request before it is known who it belongs t
 | Downloads at once | 750 | None. Somebody with a link gets 50 for that transfer | |
 | Memory | 256 KB for an upload, 32 KB for a download | A head of up to 16 KB for each connection | |
 | Time | | 10 seconds for a head, 10 for a small body | An upload or a download may take as long as it needs, while something moves within 60 seconds |
-| Wrong proofs | 100 a day for each transfer | 10 in 10 minutes for each visitor, but 100 for a transfer | Downloads that have begun go on |
-| Room | The disk | None. Somebody with the link of a request gets what the request allows | |
+| Wrong passwords | 100 a day for each transfer | None. Somebody with the link gets 10 in 10 minutes, and so all 100 in an hour and a half | Downloads that have begun go on, also after a break |
+| Room | The disk | None. Somebody with the link of a request gets what the request allows, out of the part of the key that made it | Half of it for the other keys |
 
 A visitor is an IPv4 address or an IPv6 network of 64 bits, as the proxy reports it. Wider networks of IPv6 count together: 56 bits for two visitors, 48 bits for four. Without a proxy that reports it, everybody behind the proxy is one visitor.
 
-These stay with strangers:
+This stays with whoever has a link but not its password: he can use up the wrong passwords, from one address in an hour and a half. After that one comes back every 15 minutes, and he can take each of them too. So nobody else begins a download for as long as he goes on, up to the end of the transfer. Send it again with a new link then. Without that limit a short password could be found.
 
-- Whoever knows the id of a transfer, from ten addresses or more, can use up its wrong tries for a day. Then nobody begins a download of it until some come back, one in about 15 minutes. The id is in the link, and in the logs of a proxy.
+This stays with strangers:
+
 - New connections in such numbers that 500 of them come before a request is complete, which is 5,000 a second when the sender is 100 ms away. That needs a firewall in front.
 
 `cmd/sendroom/strangers_linux_test.go` begins 1500 connections a second in five ways, and signs in, sends and receives beside them. `scripts/proxies.sh` does the same through Caddy and nginx, with the settings of the README.

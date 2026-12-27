@@ -106,7 +106,7 @@ func (k *Keys) Add(name string) (string, error) {
 	})
 }
 
-// Remove takes a key away. What was sent with it stays until it expires.
+// Remove takes a key away. Its requests take nothing any more. What was sent stays until it expires.
 func (k *Keys) Remove(name string) error {
 	return k.change(func(keys []Key) ([]Key, error) {
 		left := slices.DeleteFunc(slices.Clone(keys), func(one Key) bool { return one.Name == name })

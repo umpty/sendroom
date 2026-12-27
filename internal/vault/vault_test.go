@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	access  = "access"
+	access  = "link.access"
 	upload  = "upload"
 	one     = "abcdefghijklmnopqrstuvwxya"
 	other   = "bbcdefghijklmnopqrstuvwxya"
@@ -101,7 +101,7 @@ func (f *fixture) files(t *testing.T, id string) []string {
 
 func wanted(id string) *vault.Transfer {
 	return &vault.Transfer{
-		ID: id, Owner: "me", Access: vault.Hash(access), Upload: vault.Hash(upload), Index: int64(len(index)), Size: int64(len(index + text)), Keep: time.Hour,
+		ID: id, Owner: "me", Link: vault.Hash("link"), Access: vault.Hash("access"), Upload: vault.Hash(upload), Index: int64(len(index)), Size: int64(len(index + text)), Keep: time.Hour,
 	}
 }
 
@@ -409,13 +409,41 @@ func TestRoomIsTakenBeforeTheFirstByte(t *testing.T) {
 	assert.Is(t, "what is still to come counts", err, vault.ErrFull)
 }
 
+func TestOneKeyLeavesRoomForOthers(t *testing.T) {
+	t.Parallel()
+
+	room := open(t, func(options *vault.Options) { options.MaxStorage, options.KeyShare = 200, 50 })
+	assert.Must(room.Keys.Add("first"))(t)
+
+	large := wanted(one)
+	large.Size = 150
+	assert.Must(room.Create(large))(t)
+	assert.OK(t, room.Remove(one))
+	assert.Must(room.Keys.Add("second"))(t)
+
+	_, err := room.Create(large)
+	assert.Is(t, "more than its half", err, vault.ErrShare)
+
+	large.Size = 90
+	assert.Must(room.Create(large))(t)
+	assert.Equal(t, "room", assert.Must(room.Allowance("me"))(t), 10)
+	assert.Equal(t, "room of others", assert.Must(room.Allowance("other"))(t), 100)
+
+	more := wanted(other)
+	_, err = room.Create(more)
+	assert.Is(t, "all together count", err, vault.ErrShare)
+
+	more.Owner = "other"
+	assert.Must(room.Create(more))(t)
+}
+
 func request() *vault.Request {
 	return &vault.Request{ID: one, Owner: "me", Send: vault.Hash("send"), Inbox: vault.Hash("inbox"), Card: []byte("card"), Keep: time.Hour, Bytes: 40, Transfers: 3}
 }
 
 func requested(id string) *vault.Transfer {
 	transfer := wanted(id)
-	transfer.Access, transfer.Request = "", one
+	transfer.Link, transfer.Access, transfer.Request = "", "", one
 
 	return transfer
 }
@@ -509,6 +537,26 @@ func TestLeftoversAreCleanedUp(t *testing.T) {
 	room.again(t)
 	assert.Equal(t, "files", room.files(t, one), nil)
 	assert.Equal(t, "requests", len(assert.Must(os.ReadDir(filepath.Join(room.options.Directory, "requests")))(t)), 0)
+}
+
+func TestWhatOthersPutThereIsLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	room := open(t, nil)
+	room.send(t, wanted(one))
+
+	strange := []string{filepath.Join("transfers", ".DS_Store"), filepath.Join("transfers", other), filepath.Join("requests", ".DS_Store"), filepath.Join("requests", "x.json")}
+	for _, path := range strange {
+		assert.OK(t, os.WriteFile(filepath.Join(room.options.Directory, path), []byte("x"), 0o600))
+	}
+
+	assert.OK(t, os.Mkdir(filepath.Join(room.options.Directory, "transfers", "mine"), 0o700))
+	room.again(t)
+	assert.Must(room.ForReading(one, access))(t)
+
+	for _, path := range append(strange, filepath.Join("transfers", "mine")) {
+		assert.Must(os.Stat(filepath.Join(room.options.Directory, path)))(t)
+	}
 }
 
 func TestDamagedAndNewerDataIsLeftAlone(t *testing.T) {
@@ -639,6 +687,31 @@ func TestSessionsEnd(t *testing.T) {
 
 	content := assert.Must(os.ReadFile(filepath.Join(room.options.Directory, "sessions.json")))(t)
 	assert.Equal(t, "nothing is kept", string(content), "{}")
+}
+
+// Whoever wants to make room on a full disk has to sign in first.
+func TestSessionsDoNotNeedTheDisk(t *testing.T) {
+	t.Parallel()
+
+	room := open(t, nil)
+	assert.OK(t, room.Sessions.Begin("a", "me"))
+
+	path := filepath.Join(room.options.Directory, "sessions.json")
+	assert.OK(t, os.Remove(path))
+	assert.OK(t, os.MkdirAll(filepath.Join(path, "x"), 0o700))
+	room.clock.pass(2 * time.Hour)
+	assert.Equal(t, "an old one", assert.Must(room.Sessions.Find("a"))(t), "me")
+	assert.True(t, "it says that it is not written", room.Sessions.Begin("b", "me") != nil)
+	assert.Equal(t, "a new one", assert.Must(room.Sessions.Find("b"))(t), "me")
+	assert.True(t, "it says that it is not written", room.Sessions.End("a") != nil)
+
+	assert.OK(t, os.RemoveAll(path))
+	room.Sweep()
+	room.again(t)
+	assert.Equal(t, "written later", assert.Must(room.Sessions.Find("b"))(t), "me")
+
+	_, err := room.Sessions.Find("a")
+	assert.Is(t, "ended", err, vault.ErrDenied)
 }
 
 func TestOnlyTheOwnerCanReadTheData(t *testing.T) {

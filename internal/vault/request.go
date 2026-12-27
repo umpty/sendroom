@@ -218,9 +218,8 @@ func (v *Vault) RemoveRequest(id string) error {
 	closed.Expires = v.now()
 
 	if err := disk.WriteJSON(v.path(requestsName, id+".json"), &closed); err != nil {
-		v.mutex.Unlock()
-
-		return err //nolint:wrapcheck // it names the file
+		// Deleting it makes room on a disk that is full.
+		v.options.Log.Warn("a request is deleted without closing it first", "request", id, "error", err)
 	}
 
 	v.requests[id] = &closed
@@ -247,5 +246,5 @@ func (v *Vault) RemoveRequest(id string) error {
 
 	delete(v.requests, id)
 
-	return nil
+	return disk.Sync(v.path(requestsName)) //nolint:wrapcheck // it names the directory
 }

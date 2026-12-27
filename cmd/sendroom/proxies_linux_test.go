@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -202,7 +203,8 @@ func TestStrangersDoNotStopTheOthersBehindAProxy(t *testing.T) { //nolint:parall
 				room.must(secret, login, room.address)
 
 				if test.name == "" {
-					crawl(t, room)
+					crawl(t, room, 30*megabyte, megabyte)
+					crawl(t, room, 1500<<10, 30<<10)
 				}
 
 				ordinary(t, room, client, strings.TrimSpace(secret))
@@ -211,13 +213,13 @@ func TestStrangersDoNotStopTheOthersBehindAProxy(t *testing.T) { //nolint:parall
 	}
 }
 
-// crawl sends over a line that takes longer than a proxy waits for one request of 16 MB.
-func crawl(t *testing.T, room *world) {
+// crawl sends over a line that takes longer than a proxy waits for one large request.
+func crawl(t *testing.T, room *world, size, perSecond int) {
 	t.Helper()
 
 	const (
-		slice = 20 << 10
-		rest  = 20 * time.Millisecond
+		ticks      = 20
+		lineBuffer = 32 << 10
 	)
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -232,6 +234,11 @@ func crawl(t *testing.T, room *world) {
 				return
 			}
 
+			// The system would keep megabytes on the way otherwise.
+			if line, ok := outside.(*net.TCPConn); !ok || line.SetReadBuffer(lineBuffer) != nil {
+				t.Error("the line has a buffer")
+			}
+
 			inside, problem := (&net.Dialer{}).DialContext(t.Context(), "tcp", proxied)
 			if problem != nil {
 				t.Error(problem)
@@ -243,11 +250,11 @@ func crawl(t *testing.T, room *world) {
 				defer inside.Close() //nolint:errcheck // the other side may have closed it
 
 				for {
-					if _, over := io.CopyN(inside, outside, slice); over != nil {
+					if _, over := io.CopyN(inside, outside, int64(perSecond/ticks)); over != nil {
 						return
 					}
 
-					time.Sleep(rest)
+					time.Sleep(time.Second / ticks)
 				}
 			})
 			work.Go(func() {
@@ -258,17 +265,29 @@ func crawl(t *testing.T, room *world) {
 		}
 	})
 
-	source := room.file("crawling.bin", 30*megabyte)
+	source := room.file("crawling-"+strconv.Itoa(perSecond), size)
 	_, port, err := net.SplitHostPort(listener.Addr().String())
 	check(t, err)
 
-	secret := []string{"SENDROOM_SERVER=https://localhost:" + port, "SENDROOM_KEY=" + strings.TrimSpace(room.must("", key, "add", "slow"))}
+	secret := []string{"SENDROOM_SERVER=https://localhost:" + port, "SENDROOM_KEY=" + strings.TrimSpace(room.must("", key, "add", "slow-"+strconv.Itoa(perSecond)))}
 	began := time.Now()
-	sent := room.with(secret, "", send, source)
-	t.Logf("30 MB over a slow line took %v: %s", time.Since(began).Round(time.Second), sent.stderr)
 
-	if sent.code != 0 {
-		t.Errorf("exit code %d", sent.code)
+	// So long takes a line that is used well, and as much again.
+	enough := time.Minute + 2*time.Second*time.Duration(size/perSecond)
+	ctx, cancel := context.WithTimeout(t.Context(), enough)
+
+	defer cancel()
+
+	command := room.command(secret, send, source)
+	stop := context.AfterFunc(ctx, func() { check(t, command.Process.Kill()) })
+
+	defer stop()
+
+	said, err := command.CombinedOutput()
+	t.Logf("%d kB at %d kB a second took %v: %s", size/1000, perSecond/1000, time.Since(began).Round(time.Second), said)
+
+	if err != nil {
+		t.Errorf("not sent: %v", err)
 	}
 
 	check(t, listener.Close())

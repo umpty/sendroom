@@ -10,7 +10,7 @@ import {
   type Transfer,
   url,
 } from './api.ts';
-import { encode, enter, hash, newId, newSecret } from './encoding.ts';
+import { encode, enter, hash, newId, newSecret, type Room } from './encoding.ts';
 import { type Entry, newIndex, recipientOf, sealIndex, seconds, total } from './list.ts';
 import { Pace } from './pace.ts';
 import { ChangedError, Interruption, Refusal } from './problem.ts';
@@ -227,14 +227,20 @@ function isTooLarge(error: unknown): boolean {
   return error instanceof Refusal && error.status === 413 && error.kind === 'strange';
 }
 
-async function announce(target: Target, id: string, sizes: object, access: string): Promise<void> {
+async function announce(target: Target, id: string, sizes: object, room: Room): Promise<void> {
   const own = target.kind === 'link';
   await bytes({
     method: 'PUT',
     path: own ? `transfers/${id}` : `requests/${target.id}/transfers/${id}`,
     ...(!own && { proof: target.proof }),
     json: own
-      ? { ...sizes, access_hash: hash(access), keep: target.keep, downloads: target.downloads }
+      ? {
+          ...sizes,
+          link_hash: hash(room.link),
+          access_hash: hash(room.access),
+          keep: target.keep,
+          downloads: target.downloads,
+        }
       : sizes,
   });
 }
@@ -267,12 +273,7 @@ export async function upload(
   const size = list.length + sealed.size(length);
   const request = new XMLHttpRequest();
   const sending = { request, id, proof, size, progress, persistence };
-  await announce(
-    target,
-    id,
-    { size, index_size: list.length, upload_hash: hash(proof) },
-    room.access,
-  );
+  await announce(target, id, { size, index_size: list.length, upload_hash: hash(proof) }, room);
 
   const take = pieces(list, sealed);
   const pace = new Pace(pieceBytes);

@@ -35,7 +35,7 @@ var (
 	errOthers    = errors.New("cannot be sent, --skip leaves such things out")
 	errArgument  = errors.New("a link is never given as an argument, because others on this machine can read those. Leave it out and paste it when asked, or pipe it in")
 	errDecided   = errors.New("does not go with --to-request, whoever made the request decided it")
-	errMissing   = errors.New("not everything could be opened")
+	errMissing   = errors.New("not everything could be opened and saved")
 )
 
 // explain says what to do about an answer of the server.
@@ -44,7 +44,7 @@ func explain(err error) error {
 	case client.Is(err, api.TypeSignIn):
 		return fmt.Errorf("%w. Sign in again with: sendroom login <server>", err)
 	case client.Is(err, api.TypeDenied):
-		return fmt.Errorf("%w. The link is damaged, or the password is wrong", err)
+		return fmt.Errorf("%w. The link is damaged", err)
 	case client.Is(err, api.TypeGone):
 		return fmt.Errorf("%w: it expired, was deleted, or all downloads are used", err)
 	default:
@@ -377,7 +377,7 @@ func get(ctx context.Context, screen *console.Console, chosen *getOptions) error
 		}
 	}
 
-	received, err := connected.Open(ctx, link, password)
+	received, err := connected.Open(ctx, link, password, client.Ticket(chosen.output, link.ID))
 	if err != nil {
 		return explain(err)
 	}
@@ -391,10 +391,21 @@ func getInbox(ctx context.Context, screen *console.Console, chosen *getOptions, 
 		return explain(err)
 	}
 
+	missing := len(inbox.Broken) > 0
+
 	for _, one := range inbox.Complete {
 		folder := one.Transfer.Created.Format(folderLayout) + "-" + one.Transfer.ID[:shortID]
-		if err := save(ctx, screen, chosen, one, filepath.Join(chosen.output, folder)); err != nil {
+
+		err := save(ctx, screen, chosen, one, filepath.Join(chosen.output, folder))
+		if ctx.Err() != nil || errors.Is(err, client.ErrStalled) {
 			return err
+		}
+
+		if err != nil {
+			// Anybody with the link can send what this system cannot keep. It does not stand in the way of the rest.
+			screen.Say(fmt.Sprintf("not saved: %s: %v", one.Transfer.ID, err))
+
+			screen.Advice, missing = "", true
 		}
 	}
 
@@ -410,7 +421,7 @@ func getInbox(ctx context.Context, screen *console.Console, chosen *getOptions, 
 		screen.Say(fmt.Sprintf("not opened: %s: %v", id, err))
 	}
 
-	if len(inbox.Broken) > 0 {
+	if missing {
 		return errMissing
 	}
 
@@ -423,6 +434,10 @@ func save(ctx context.Context, screen *console.Console, chosen *getOptions, one 
 	}
 
 	if client.Saved(directory, one) {
+		if err := one.Tidy(directory); err != nil {
+			return err //nolint:wrapcheck // it names the directory
+		}
+
 		screen.Note(fmt.Sprintf("Already there: %q", directory))
 
 		return show(screen, chosen, one, directory)

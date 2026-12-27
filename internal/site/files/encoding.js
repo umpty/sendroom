@@ -42,8 +42,9 @@ async function enter(secret, typed = "") {
 		const salt = concatBytes(label("password"), secret);
 		material = concatBytes(secret, await scryptAsync(typed.normalize("NFC"), salt, password));
 	}
-	const derive = (name) => hkdf(sha256, material, void 0, label(name), secretBytes);
+	const derive = (name, from = material) => hkdf(sha256, from, void 0, label(name), secretBytes);
 	return {
+		link: encode(derive("link", secret)),
 		access: encode(derive("access")),
 		identity: bech32.encodeFromBytes("AGE-SECRET-KEY-PQ-", derive("identity")).toUpperCase()
 	};

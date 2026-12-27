@@ -28,6 +28,7 @@ const (
 	firstPause = 500 * time.Millisecond
 	mostPause  = 30 * time.Second
 	largest    = 16 << 20
+	frameBytes = 16 << 10
 
 	// Patience is how long a transfer goes on trying while nothing gets through.
 	Patience = 15 * time.Minute
@@ -38,7 +39,7 @@ var (
 	ErrServer   = errors.New("needs the address of a server, such as https://send.example.org")
 	ErrInsecure = errors.New("this address has no HTTPS, so others can read who you are. Set SENDROOM_INSECURE_HTTP=true to accept that")
 	errAnswer   = errors.New("this is no answer of a sendroom server")
-	errStalled  = errors.New("nothing gets through any more")
+	ErrStalled  = errors.New("nothing gets through any more")
 )
 
 // Client talks to one server.
@@ -129,6 +130,9 @@ type call struct {
 
 // watched is a body that says how far it is. The transport may read on after it gave an answer, when it has given up on
 // a connection, but the bytes and who is told belong to somebody else by then.
+//
+// It gives little at a time, because HTTP/2 makes one frame of what it gets, and whoever is on the other side sees
+// nothing of a frame before all of it arrived. On a slow line that takes longer than a proxy waits.
 type watched struct {
 	mutex  sync.Mutex
 	rest   *bytes.Reader
@@ -143,7 +147,7 @@ func (w *watched) Read(into []byte) (int, error) {
 		return 0, http.ErrBodyReadAfterClose
 	}
 
-	count, err := w.rest.Read(into)
+	count, err := w.rest.Read(into[:min(len(into), frameBytes)])
 	w.moving(int(w.rest.Size()) - w.rest.Len())
 
 	return count, err //nolint:wrapcheck // io.EOF has to stay what it is
@@ -294,7 +298,7 @@ func (c *Client) insist(ctx context.Context, try func() (progress bool, err erro
 		}
 
 		if time.Since(last)+wait > c.patience {
-			return fmt.Errorf("%w: %w", errStalled, err)
+			return fmt.Errorf("%w: %w", ErrStalled, err)
 		}
 
 		// Many that were cut at the same moment do not come back at the same moment.

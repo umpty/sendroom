@@ -1,5 +1,5 @@
 const firstBody = 1024 * 1024;
-const smallestBody = 512 * 1024;
+const smallestBody = 64 * 1024;
 const shortTime = 2000;
 const longTime = 5000;
 

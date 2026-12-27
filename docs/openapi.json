@@ -931,9 +931,13 @@
             "type": "string",
             "description": "SHA-256 of the proof to upload, in hexadecimal letters"
           },
+          "link_hash": {
+            "type": "string",
+            "description": "SHA-256 of the proof of the link. Not for a request"
+          },
           "access_hash": {
             "type": "string",
-            "description": "SHA-256 of the proof to read. Not for a request"
+            "description": "SHA-256 of the proof of the link and its password, also when there is none. Not for a request"
           },
           "keep": {
             "type": "integer",
@@ -1206,7 +1210,7 @@
       "access": {
         "type": "http",
         "scheme": "bearer",
-        "description": "The proof that follows from the link and its password, or that of the inbox for a transfer in a request"
+        "description": "The proof of the link, a dot, and the proof of the link and its password. After another dot the ticket of a download that began, which wrong passwords of others do not hold up. For a transfer in a request it is the proof of the inbox alone"
       },
       "upload": {
         "type": "http",

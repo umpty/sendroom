@@ -44,8 +44,14 @@ export function hash(proof: string): string {
   return bytesToHex(sha256(encoder.encode(proof)));
 }
 
-/** What follows from a secret: the proof for the server, and the key that opens what is sealed. */
-export type Room = { readonly access: string; readonly identity: string };
+/** What follows from a secret: two proofs for the server, and the key that opens what is sealed. */
+export type Room = {
+  /** Shows that somebody has the link. The password is not in it. */
+  readonly link: string;
+  /** Shows that somebody has the link and its password. */
+  readonly access: string;
+  readonly identity: string;
+};
 
 export async function enter(secret: Uint8Array, typed = ''): Promise<Room> {
   const label = (name: string) => encoder.encode(`sendroom/v1/${name}`);
@@ -54,8 +60,10 @@ export async function enter(secret: Uint8Array, typed = ''): Promise<Room> {
     const salt = concatBytes(label('password'), secret);
     material = concatBytes(secret, await scryptAsync(typed.normalize('NFC'), salt, password));
   }
-  const derive = (name: string) => hkdf(sha256, material, undefined, label(name), secretBytes);
+  const derive = (name: string, from = material) =>
+    hkdf(sha256, from, undefined, label(name), secretBytes);
   return {
+    link: encode(derive('link', secret)),
     access: encode(derive('access')),
     identity: bech32.encodeFromBytes('AGE-SECRET-KEY-PQ-', derive('identity')).toUpperCase(),
   };

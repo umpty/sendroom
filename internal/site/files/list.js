@@ -7086,13 +7086,14 @@ function paddedIndex(size) {
 var version = 1;
 var mostFiles = 1e4;
 var longestPath = 1024;
+var reserved = ".SENDROOM-";
 var longestTitle = 200;
 var largestTotal = 2 ** 50;
 var cardBytes = 4096;
 var encoder = new TextEncoder();
 function isAllowed(path) {
 	const parts = path.split("/");
-	return encoder.encode(path).length <= longestPath && !/[\p{Cc}\p{Cs}\\]/u.test(path) && parts.every((part) => part !== "" && part !== "." && part !== "..");
+	return encoder.encode(path).length <= longestPath && !path.toUpperCase().startsWith(reserved) && !/[\p{Cc}\p{Cs}\\]/u.test(path) && parts.every((part) => part !== "" && part !== "." && part !== "..");
 }
 function total(files) {
 	return files.reduce((sum, { size }) => sum + size, 0);

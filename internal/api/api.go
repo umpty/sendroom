@@ -158,22 +158,44 @@ func id(request *http.Request, name string) (string, error) {
 	return text, nil
 }
 
-// guess checks a proof that somebody could try to guess, because a password is in it. Wrong ones cost something.
-func guess(a *API, request *http.Request, target string, check func() (vault.Transfer, error)) (vault.Transfer, error) {
-	from, now := visitor.Of(request), a.options.Now()
-	to := &visitor.Visitor{Network: target}
-
-	if a.guesses.Spent(&from, now)+1.0/visitorGuesses > 1 || a.targets.Spent(to, now)+1.0/transferGuesses > 1 {
-		return vault.Transfer{}, problem(http.StatusTooManyRequests, TypeGuesses, "too many wrong tries, wait some minutes")
+// guess checks the proof of a receiver. Whoever has the link could try passwords, so wrong ones cost something. Whoever
+// has no link costs nothing, because he could use up what the others have. Somebody whose download began knew the
+// password, and is not held up by those who do not.
+func guess(a *API, request *http.Request, name string, check func(proof string) (vault.Transfer, error)) (vault.Transfer, error) {
+	proof, ticket := shown(request)
+	if err := a.options.Vault.Knock(name, proof); err != nil {
+		return vault.Transfer{}, err //nolint:wrapcheck // it is turned into an answer
 	}
 
-	result, err := check()
-	if errors.Is(err, vault.ErrDenied) {
+	if ticket != "" && a.options.Vault.Began(name, ticket) {
+		return check(proof)
+	}
+
+	from, to, now := visitor.Of(request), &visitor.Visitor{Network: name}, a.options.Now()
+	if a.guesses.Spent(&from, now)+1.0/visitorGuesses > 1 || a.targets.Spent(to, now)+1.0/transferGuesses > 1 {
+		return vault.Transfer{}, problem(http.StatusTooManyRequests, TypeGuesses, "too many wrong passwords, wait some minutes")
+	}
+
+	result, err := check(proof)
+	if errors.Is(err, vault.ErrTyped) {
 		a.guesses.Take(&from, 1, now)
 		a.targets.Take(to, 1, now)
 	}
 
 	return result, err
+}
+
+// shown takes apart what a receiver shows: the proofs of the link and of its password, and the ticket of a download that
+// began, with dots between them.
+func shown(request *http.Request) (proof, ticket string) {
+	all := bearer(request)
+
+	link, rest, _ := strings.Cut(all, ".")
+	if access, ticket, found := strings.Cut(rest, "."); found {
+		return link + "." + access, ticket
+	}
+
+	return all, ""
 }
 
 // place takes a place for whoever is known by now, and keeps the connection open for him.

@@ -285,7 +285,7 @@ func keyCommand(screen *console.Console) *cobra.Command {
 		},
 		&cobra.Command{
 			Use:   "remove <name>",
-			Short: "Take a key away. What was sent with it stays until it expires",
+			Short: "Take a key away. Its requests take nothing any more, what was sent stays until it expires",
 			Args:  usage(cobra.ExactArgs(1)),
 			RunE: func(_ *cobra.Command, arguments []string) error {
 				keys, err := openKeys(data)

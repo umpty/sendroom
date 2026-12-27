@@ -1,12 +1,13 @@
 import { begin, bytes, type Transfer } from './api.ts';
 import { find, make, show } from './dom.ts';
-import { encode, hash, newSecret } from './encoding.ts';
-import { newJob, pack } from './job.ts';
+import { hash } from './encoding.ts';
+import { jobSize, newJob, pack } from './job.ts';
 import { type Entry, type Index, openIndex, total } from './list.ts';
 import { busy, Meter } from './meter.ts';
 import { Refusal, wordFor } from './problem.ts';
 import { wayFor } from './save.ts';
 import { countText, say, sizeText, visible } from './texts.ts';
+import { takeTicket } from './ticket.ts';
 import { SaveError, save } from './ways.ts';
 import type { Packed } from './zip.ts';
 
@@ -16,30 +17,24 @@ const largestSealed = 8 * 1024 * 1024;
 export type Received = { readonly transfer: Transfer; readonly index: Index };
 
 /** Reads the list of files of a transfer. That does not count as a download. */
-export async function open(
-  transfer: Transfer,
-  access: string,
-  identity: string,
-): Promise<Received> {
+export async function open(transfer: Transfer, proof: string, identity: string): Promise<Received> {
   if (transfer.indexSize > largestSealed) {
     throw new Refusal('strange', 200);
   }
-  const sealed = await bytes({ path: `transfers/${transfer.id}/index`, proof: access });
+  const sealed = await bytes({ path: `transfers/${transfer.id}/index`, proof });
   return { transfer, index: await openIndex(sealed, identity) };
 }
 
 /** Shows the files of a transfer, with a button for each and one for all. */
 export function draw(
   { transfer, index }: Received,
-  access: string,
+  proof: () => string,
   problem: HTMLElement,
   counted: (transfer: Transfer) => void = () => undefined,
 ): HTMLElement {
   const files = pack(index.files);
-  const ticket = encode(newSecret());
   const source = {
     id: transfer.id,
-    ticket,
     size: transfer.size - transfer.indexSize,
     identity: index.identity,
   };
@@ -47,18 +42,19 @@ export function draw(
   const going = make('div', { className: 'progress', hidden: true });
 
   const start = async (chosen: readonly Packed[], archive: string): Promise<void> => {
-    const job = newJob(source, index.files, chosen, archive);
-    const way = await wayFor(job.size);
+    const way = await wayFor(jobSize(chosen));
     if (way === undefined) {
       throw new SaveError('large');
     }
+    const ticket = takeTicket(transfer.id);
+    const job = newJob({ ...source, ticket }, index.files, chosen, archive);
     const stop = new AbortController();
     const meter = new Meter('Opening');
     const cancel = make('button', { type: 'button', className: 'button plain' }, 'Cancel');
     cancel.addEventListener('click', () => stop.abort());
     going.replaceChildren(meter.element, cancel);
     show(going, true);
-    counted(await begin(transfer.id, access, hash(ticket)));
+    counted(await begin(transfer.id, proof(), hash(ticket)));
     const progress = (done: number, waits: boolean) => meter.set(done, job.size, waits);
     await busy(save(job, way, { progress, signal: stop.signal }));
     meter.set(job.size, job.size, false);

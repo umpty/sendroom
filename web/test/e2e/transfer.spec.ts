@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect, expectGood, Line, signIn, test, visit, watch } from './site.ts';
+import { expect, expectGood, impatient, Line, signIn, test, visit, watch } from './site.ts';
 
 const megabyte = 1024 * 1024;
 
@@ -102,21 +102,38 @@ test('what the program sent opens in a page', async ({ page, room }, info) => {
   const tree = info.outputPath('tree');
   write(tree, 'a/b.txt', 'one');
   write(tree, 'c.bin', pattern(3 * megabyte));
-  room.run('key', 'list');
-  const environment = `${room.address}`;
-  const link = execFileSync('test-results/sendroom', ['send', '--quiet', tree], {
-    env: {
-      ...process.env,
-      SENDROOM_SERVER: environment,
-      SENDROOM_KEY: room.key,
-      XDG_STATE_HOME: info.outputPath('state'),
-    },
-  })
-    .toString()
-    .trim();
+  const link = room.send(info.outputPath('state'), tree);
   await visit(page, link);
   const { path } = await saved(page, 'Save tree/a/b.txt');
   expect(readFileSync(path).toString()).toBe('one');
+});
+
+test('a slow line behind a proxy that does not wait', async ({ page, room }, info) => {
+  const { address, proxy } = await impatient(room.address);
+  const file = pattern(500 * 1024);
+  await signIn(page, address, room.key);
+  await page.locator('#pick').setInputFiles(write(info.outputPath(), 'slow.bin', file));
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await visit(page, (await linkOf(page)).replace(address, room.address));
+  const { path } = await saved(page, 'Save slow.bin');
+  expect(readFileSync(path).equals(file)).toBe(true);
+  proxy.close();
+  proxy.closeAllConnections();
+});
+
+test('a page that is opened again goes on with its only download', async ({ page, room }, info) => {
+  const file = write(info.outputPath(), 'once.txt', 'once');
+  const link = room.send(info.outputPath('state'), '--downloads', '1', file);
+  await visit(page, link);
+  await saved(page, 'Save once.txt');
+  await page.reload();
+  const { path } = await saved(page, 'Save once.txt');
+  expect(readFileSync(path).toString()).toBe('once');
+  const other = await page.context().newPage();
+  await visit(other, link);
+  await other.getByRole('button', { name: 'Save once.txt' }).click();
+  await expect(other.getByRole('alert')).toHaveText('No downloads left');
+  await other.close();
 });
 
 test('a password is needed', async ({ signed, browser }, info) => {

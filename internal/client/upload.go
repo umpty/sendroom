@@ -173,7 +173,7 @@ func (c *Client) create(ctx context.Context, wanted *Sending, started *upload, r
 	announced := &api.NewTransfer{Size: started.size(), IndexSize: int64(len(started.index)), UploadHash: vault.Hash(started.Proof)}
 
 	if wanted.Request == nil {
-		announced.AccessHash = vault.Hash(room.Access)
+		announced.LinkHash, announced.AccessHash = vault.Hash(room.Link), vault.Hash(room.Access)
 		announced.Keep = int64(wanted.Keep / time.Second)
 		announced.Downloads = wanted.Downloads
 
@@ -438,7 +438,7 @@ func (p *placement) put(ctx context.Context, body []byte) (*api.Transfer, error)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	watch := time.AfterFunc(quiet, func() { cancel(errStalled) })
+	watch := time.AfterFunc(quiet, func() { cancel(ErrStalled) })
 	defer watch.Stop()
 
 	from := p.state.Received

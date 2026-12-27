@@ -1,5 +1,10 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
+import {
+  request as ask,
+  createServer as createHttpServer,
+  type Server as HttpServer,
+} from 'node:http';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -41,6 +46,19 @@ export class Room {
   open(link: string, ...command: readonly string[]): string {
     const environment = { ...this.#environment, SENDROOM_LINK: link };
     return execFileSync(this.#program, command, { env: environment }).toString();
+  }
+
+  /** Sends something with the program and returns the link. */
+  send(state: string, ...what: readonly string[]): string {
+    const environment = {
+      ...this.#environment,
+      SENDROOM_SERVER: this.address,
+      SENDROOM_KEY: this.key,
+      XDG_STATE_HOME: state,
+    };
+    return execFileSync(this.#program, ['send', '--quiet', ...what], { env: environment })
+      .toString()
+      .trim();
   }
 
   stop(): void {
@@ -111,6 +129,44 @@ export class Line {
     }
     this.#server.close();
   }
+}
+
+/** Passes a request on when all of it is there, and waits for that no longer than a second. The line is slow. */
+export async function impatient(target: string): Promise<{ address: string; proxy: HttpServer }> {
+  const perSecond = 200 * 1024;
+  const proxy = createHttpServer(async (request, response) => {
+    const began = Date.now();
+    const parts: Buffer[] = [];
+    let length = 0;
+    try {
+      for await (const part of request) {
+        parts.push(part);
+        length += part.length;
+        await new Promise((done) => setTimeout(done, (part.length / perSecond) * 1000));
+        if (Date.now() - began > 1000) {
+          request.socket.destroy();
+          return;
+        }
+      }
+      const { method = 'GET', url = '/', headers } = request;
+      const inside = ask(target + url, { method, headers }, (answer) => {
+        response.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(response);
+      });
+      inside.on('error', () => response.destroy());
+      inside.end(Buffer.concat(parts, length));
+    } catch {
+      response.destroy();
+    }
+  });
+  await new Promise<void>((done) => {
+    proxy.listen(0, '127.0.0.1', done);
+  });
+  const address = proxy.address();
+  return {
+    address: `http://localhost:${typeof address === 'object' ? address?.port : ''}`,
+    proxy,
+  };
 }
 
 /** What engines say about themselves, and about refusals and broken connections, which the tests look for on the page. */

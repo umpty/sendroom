@@ -119,10 +119,10 @@ say(
 const memory = () => memoryOf(driver.pid ?? 0, apple);
 const go = (address: string) => ask('POST', `${session}/url`, { url: address });
 
-async function evaluate(script: string): Promise<string> {
+async function evaluate(script: string, given = ''): Promise<string> {
   const value = await ask('POST', `${session}/execute/async`, {
-    script: `const done = arguments[0]; (async () => { ${script} })().then(done, (error) => done('failed ' + error));`,
-    args: [],
+    script: `const [given, done] = arguments; (async () => { ${script} })().then(done, (error) => done('failed ' + error));`,
+    args: [given],
   });
   return String(value ?? '');
 }
@@ -145,7 +145,7 @@ async function click(css: string): Promise<void> {
   if (phone) {
     // On a slow simulator a tap takes so long that it selects the text of the button.
     await element(css);
-    await evaluate(`document.querySelector(${JSON.stringify(css)}).click()`);
+    await evaluate('document.querySelector(given).click()', css);
     return;
   }
   for (let tries = 0; ; tries += 1) {
@@ -165,7 +165,7 @@ async function click(css: string): Promise<void> {
 async function type(css: string, text: string): Promise<void> {
   const field = await element(css);
   if (phone) {
-    await evaluate(`document.querySelector('${css}').value = '${text}'`);
+    await evaluate(`document.querySelector('${css}').value = given`, text);
   } else {
     await ask('POST', `${field}/value`, { text });
   }

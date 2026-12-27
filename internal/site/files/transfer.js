@@ -3,7 +3,7 @@ import { g as transfer, w as wordFor } from "./api.js";
 import { a as show, c as say, o as countText, s as dateText, t as find } from "./dom.js";
 import { n as enter } from "./encoding.js";
 import { t as read } from "./link.js";
-import { n as open, r as sweep, t as draw } from "./received.js";
+import { a as sweep, i as ticketFor, n as open, r as proofOf, t as draw } from "./received.js";
 // src/pages/transfer.ts
 var envelope = find(".envelope", HTMLElement);
 var state = find("#state", HTMLElement);
@@ -19,9 +19,10 @@ function describe({ expires, limit, used }) {
 }
 async function unlock(link, typed) {
 	const room = await enter(link.secret, typed);
-	const received = await open(await transfer(link.id, room.access), room.access, room.identity);
+	const proof = () => proofOf(room, ticketFor(link.id));
+	const received = await open(await transfer(link.id, proof()), proof(), room.identity);
 	describe(received.transfer);
-	content.replaceChildren(draw(received, room.access, problem, describe));
+	content.replaceChildren(draw(received, proof, problem, describe));
 	envelope.removeAttribute("data-closed");
 	show(form, false);
 }
@@ -38,8 +39,8 @@ function start() {
 		problem.textContent = "";
 		unlock(link, password.value).catch((error) => {
 			const word = wordFor(error);
-			problem.textContent = say(word === "denied" ? "password" : word);
-			password.ariaInvalid = String(word === "denied");
+			problem.textContent = say(word);
+			password.ariaInvalid = String(word === "wrong-password");
 			password.focus();
 		}).finally(() => {
 			button.disabled = false;

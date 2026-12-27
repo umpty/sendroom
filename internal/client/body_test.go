@@ -1,6 +1,7 @@
 package client //nolint:testpackage // no server can make a transport hold on to a body for certain
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,4 +40,12 @@ func TestNothingReadsABodyAfterTheAnswer(t *testing.T) {
 	rest, err := io.ReadAll(transport.body)
 	assert.True(t, "nothing is left to read", len(rest) == 0 && err != nil)
 	assert.Equal(t, "nobody is told", told, 2)
+}
+
+// HTTP/2 makes one frame of what it gets, and nobody sees a part of a frame.
+func TestABodyGivesLittleAtATime(t *testing.T) {
+	t.Parallel()
+
+	body := &watched{rest: bytes.NewReader(make([]byte, 1<<20)), moving: func(int) {}}
+	assert.Equal(t, "at once", assert.Must(body.Read(make([]byte, 1<<20)))(t), frameBytes)
 }

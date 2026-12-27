@@ -26,6 +26,12 @@ export function pack(files: readonly Entry[]): readonly Packed[] {
   });
 }
 
+/** How large the file is that is made of some files. */
+export function jobSize(chosen: readonly Packed[]): number {
+  const [first] = chosen;
+  return chosen.length === 1 && first !== undefined ? first.size : zipSize(chosen);
+}
+
 export function newJob(
   source: Source,
   all: readonly Entry[],
@@ -38,7 +44,7 @@ export function newJob(
     source,
     length: padded(total(all)),
     name: alone ? (first.path.split('/').at(-1) ?? '') : archive,
-    size: alone ? first.size : zipSize(chosen),
+    size: jobSize(chosen),
     files: chosen,
     archive: !alone,
   };

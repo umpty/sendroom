@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/umpty/sendroom/internal/disk"
 )
@@ -21,6 +22,55 @@ func (v *Vault) ForReading(id, proof string) (Transfer, error) {
 	return one.copy(), nil
 }
 
+// parts takes the proof of a receiver apart: that he has the link, and that he has its password too.
+func parts(proof string) (link, access string) {
+	link, access, _ = strings.Cut(proof, ".")
+
+	return link, access
+}
+
+// knows checks that somebody has the link of a transfer, or that of the inbox it is in. Nobody can guess those.
+func (v *Vault) knows(one *holder, proof string) error {
+	hash := one.Link
+
+	link, _ := parts(proof)
+	if one.Request != "" {
+		request, err := v.Request(one.Request)
+		if err != nil {
+			return err
+		}
+
+		link, hash = proof, request.Inbox
+	}
+
+	if !matches(link, hash) {
+		return ErrDenied
+	}
+
+	return nil
+}
+
+// Knock tells whether somebody has the link of a transfer, whatever the password is.
+func (v *Vault) Knock(id, proof string) error {
+	one, err := v.find(id)
+	if err != nil {
+		return err
+	}
+
+	return v.knows(one, proof)
+}
+
+// Began tells whether a ticket belongs to a download that is under way. Only somebody who knew the password has one.
+func (v *Vault) Began(id, ticket string) bool {
+	one, err := v.open(id)
+	if err != nil {
+		return false
+	}
+	defer one.mutex.Unlock()
+
+	return one.live(Hash(ticket), v.now())
+}
+
 // openForReading returns a transfer that is complete, locked.
 func (v *Vault) openForReading(id, proof string) (*holder, error) {
 	found, err := v.find(id)
@@ -28,21 +78,12 @@ func (v *Vault) openForReading(id, proof string) (*holder, error) {
 		return nil, err
 	}
 
-	hash := found.Access
-
-	if found.Request != "" {
-		var request Request
-
-		request, err = v.Request(found.Request)
-		if err != nil {
-			return nil, err
-		}
-
-		hash = request.Inbox
+	if problem := v.knows(found, proof); problem != nil {
+		return nil, problem
 	}
 
-	if !matches(proof, hash) {
-		return nil, ErrDenied
+	if _, access := parts(proof); found.Request == "" && !matches(access, found.Access) {
+		return nil, ErrTyped
 	}
 
 	one, err := v.open(id)
@@ -122,7 +163,11 @@ func (v *Vault) Finish(id, ticket string) error {
 		return ErrDenied
 	}
 
-	err = v.note(&next)
+	// A disk that is full does not keep a download open. After a restart it could go on for an hour, which harms nobody.
+	if err = v.note(&next); disk.Full(err) {
+		err = nil
+	}
+
 	if err == nil {
 		one.Downloads = next.Downloads
 	}

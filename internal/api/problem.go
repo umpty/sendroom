@@ -16,6 +16,7 @@ const (
 	TypeInvalid   = problemPrefix + "invalid"
 	TypeSignIn    = problemPrefix + "sign-in"
 	TypeDenied    = problemPrefix + "denied"
+	TypeTyped     = problemPrefix + "wrong-password"
 	TypeForeign   = problemPrefix + "foreign-site"
 	TypeInsecure  = problemPrefix + "insecure"
 	TypeGone      = problemPrefix + "gone"
@@ -27,6 +28,7 @@ const (
 	TypeLarge     = problemPrefix + "too-large"
 	TypeQuota     = problemPrefix + "request-full"
 	TypeFull      = problemPrefix + "no-room"
+	TypeShare     = problemPrefix + "key-full"
 	TypeBusy      = problemPrefix + "busy"
 	TypeGuesses   = problemPrefix + "too-many-tries"
 	TypeTime      = problemPrefix + "too-slow"
@@ -51,6 +53,7 @@ func known(err error) (*Problem, bool) {
 	}{
 		{vault.ErrGone, http.StatusNotFound, TypeGone},
 		{vault.ErrDenied, http.StatusForbidden, TypeDenied},
+		{vault.ErrTyped, http.StatusForbidden, TypeTyped},
 		{vault.ErrPartial, http.StatusConflict, TypePartial},
 		{vault.ErrUsed, http.StatusGone, TypeUsed},
 		{vault.ErrClosed, http.StatusGone, TypeClosed},
@@ -58,6 +61,7 @@ func known(err error) (*Problem, bool) {
 		{vault.ErrOffset, http.StatusConflict, TypeOffset},
 		{vault.ErrLong, http.StatusRequestEntityTooLarge, TypeLarge},
 		{vault.ErrQuota, http.StatusRequestEntityTooLarge, TypeQuota},
+		{vault.ErrShare, http.StatusInsufficientStorage, TypeShare},
 		{vault.ErrFull, http.StatusInsufficientStorage, TypeFull},
 		{vault.ErrBroken, http.StatusRequestTimeout, TypeTime},
 	} {

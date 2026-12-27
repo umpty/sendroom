@@ -4,9 +4,13 @@ import { encode, enter, hash, isId, newId, newSecret, readSecret } from '../../s
 
 // Another keyboard can send the same letters in another form. The measuring of the coverage makes this slow.
 test('a room is the same as in the program', { timeout: 600_000 }, async () => {
-  for (const { link, typed, proof, opens } of rooms) {
+  for (const { link, typed, known, proof, opens } of rooms) {
     const secret = readSecret(link) ?? new Uint8Array();
-    expect(await enter(secret, typed.normalize('NFD'))).toEqual({ access: proof, identity: opens });
+    expect(await enter(secret, typed.normalize('NFD'))).toEqual({
+      link: known,
+      access: proof,
+      identity: opens,
+    });
   }
 });
 

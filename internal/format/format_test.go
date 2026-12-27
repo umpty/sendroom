@@ -177,6 +177,7 @@ func TestLinksThatAreNoneAreRefused(t *testing.T) {
 type vector struct {
 	Secret   string `json:"link"`
 	Password string `json:"typed"`
+	Link     string `json:"known"`
 	Access   string `json:"proof"`
 	Identity string `json:"opens"`
 }
@@ -190,7 +191,7 @@ func TestRoomsAreTheSameEverywhere(t *testing.T) {
 	for _, one := range vectors {
 		secret := assert.Must(format.ParseSecret(one.Secret))(t)
 		room := assert.Must(secret.Room(one.Password))(t)
-		assert.Equal(t, "room", vector{one.Secret, one.Password, room.Access, room.Identity}, one)
+		assert.Equal(t, "room", vector{one.Secret, one.Password, room.Link, room.Access, room.Identity}, one)
 
 		// The library writes the same text, so the check at its end is right.
 		assert.Equal(t, "identity", assert.Must(room.Key())(t).String(), room.Identity)
@@ -198,7 +199,9 @@ func TestRoomsAreTheSameEverywhere(t *testing.T) {
 
 	composed, apart := assert.Must(fixed().Room("\u00e9"))(t), assert.Must(fixed().Room("e\u0301"))(t)
 	assert.Equal(t, "one password in two forms", *composed, *apart)
-	assert.True(t, "a password matters", assert.Must(fixed().Room(""))(t).Access != composed.Access)
+	open := assert.Must(fixed().Room(""))(t)
+	assert.True(t, "a password matters", open.Access != composed.Access)
+	assert.Equal(t, "but not for the proof of the link", open.Link, composed.Link)
 }
 
 func TestLengthsTellLittle(t *testing.T) {
@@ -254,7 +257,7 @@ func TestListsThatDeceiveAreRefused(t *testing.T) {
 	t.Parallel()
 
 	for _, name := range []string{
-		"", ".", "..", "../x", "a/../../x", "/x", "a//b", "a/", "./a", `a\b`, "a\nb", "a\x1b[2J", "a\x00", "\xff", strings.Repeat("x", 1025), "a\u0085",
+		"", ".", "..", "../x", "a/../../x", "/x", "a//b", "a/", "./a", `a\b`, "a\nb", "a\x1b[2J", "a\x00", "\xff", ".sendroom-x/y", ".SendRoom-", ".\u017fendroom-x", strings.Repeat("x", 1025), "a\u0085",
 	} {
 		_, err := format.NewIndex([]format.File{{Path: name}}, time.Now())
 		assert.Is(t, name, err, format.ErrName)

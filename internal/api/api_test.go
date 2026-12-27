@@ -27,7 +27,7 @@ const (
 	other  = "bbcdefghijklmnopqrstuvwxya"
 	inside = "cbcdefghijklmnopqrstuvwxya"
 	absent = "dbcdefghijklmnopqrstuvwxya"
-	access = "access"
+	access = "link.access"
 	upload = "upload"
 	send   = "send"
 	inbox  = "inbox"
@@ -254,7 +254,7 @@ func (p *place) compare(t *testing.T, want *schema, value any) {
 
 func announced(change func(map[string]any)) string {
 	wanted := map[string]any{
-		"size": len(index + text), "index_size": len(index), "upload_hash": vault.Hash(upload), "access_hash": vault.Hash(access), "keep": 3600, "downloads": 1,
+		"size": len(index + text), "index_size": len(index), "upload_hash": vault.Hash(upload), "link_hash": vault.Hash("link"), "access_hash": vault.Hash("access"), "keep": 3600, "downloads": 1,
 	}
 
 	if change != nil {
@@ -308,6 +308,7 @@ func (p *place) fill(t *testing.T) {
 
 func guest() string {
 	return announced(func(wanted map[string]any) {
+		delete(wanted, "link_hash")
 		delete(wanted, "access_hash")
 		delete(wanted, "keep")
 		delete(wanted, "downloads")
@@ -444,7 +445,7 @@ func TestWrongMessagesAreRefused(t *testing.T) {
 	for _, body := range []string{
 		"", "{", "[]", `"x"`, announced(nil) + "x", announced(set("unknown", 1)), announced(set("size", 5)), announced(set("size", -1)), announced(set("size", "x")),
 		announced(set("index_size", 0)), announced(set("index_size", 1<<30)), announced(set("keep", 59)), announced(set("keep", 86401)), announced(set("keep", int64(1)<<62)),
-		announced(set("downloads", -1)), announced(set("downloads", 1001)), announced(set("access_hash", "x")), announced(set("upload_hash", strings.Repeat("A", 64))),
+		announced(set("downloads", -1)), announced(set("downloads", 1001)), announced(set("access_hash", "x")), announced(set("link_hash", "x")), announced(set("link_hash", vault.Hash("access"))), announced(set("upload_hash", strings.Repeat("A", 64))),
 	} {
 		room.call(t, &ask{method: http.MethodPut, path: transfers + one, proof: room.me, body: body, status: http.StatusBadRequest, kind: api.TypeInvalid})
 	}
@@ -557,33 +558,83 @@ func TestSigningInNeedsHTTPS(t *testing.T) {
 	got := do(t, request)
 	assert.Contains(t, got.body, api.TypeInsecure)
 	assert.Equal(t, "cookies", len(got.cookies), 0)
+
+	// Another site of the same domain could set the cookie that has no prefix.
+	cookies := room.call(t, &ask{method: http.MethodPost, path: session, body: signature(room.me), header: browser(room.URL), status: http.StatusOK}).cookies
+	for host, status := range map[string]int{"localhost": http.StatusOK, "send.example.org": http.StatusUnauthorized} {
+		request = assert.Must(http.NewRequestWithContext(t.Context(), http.MethodGet, room.URL+api.Prefix+session, http.NoBody))(t)
+		request.Host = host
+		request.AddCookie(cookies[0])
+		assert.Equal(t, host, do(t, request).status, status)
+	}
 }
 
-func TestWrongTriesRunOut(t *testing.T) {
+func TestWrongPasswordsRunOut(t *testing.T) {
 	t.Parallel()
 
 	room := newPlace(t)
 	room.fill(t)
 
-	try := func(from, proof string, status int) {
+	try := func(from, proof string, status int, kind string) {
 		t.Helper()
-		room.call(t, &ask{method: http.MethodGet, path: transfers + one, proof: proof, header: map[string]string{"X-Forwarded-For": from}, status: status})
+		room.call(t, &ask{method: http.MethodGet, path: transfers + one, proof: proof, header: map[string]string{"X-Forwarded-For": from}, status: status, kind: kind})
 	}
 
+	// Whoever knows only the name of a transfer takes nothing from those who have its link.
+	for number := range 300 {
+		for _, proof := range []string{"", "x", "x.access"} {
+			try("192.0.2.1", proof, http.StatusForbidden, api.TypeDenied)
+			try("198.51.100."+strconv.Itoa(number%200), proof, http.StatusForbidden, api.TypeDenied)
+		}
+	}
+
+	try("192.0.2.1", access, http.StatusOK, "")
+	room.call(t, &ask{method: http.MethodPut, path: ticket(), proof: access, status: http.StatusOK})
+
+	const wrong = "link.x"
 	for range 10 {
-		try("192.0.2.1", "x", http.StatusForbidden)
+		try("192.0.2.1", wrong, http.StatusForbidden, api.TypeTyped)
 	}
 
-	try("192.0.2.1", "x", http.StatusTooManyRequests)
-	try("192.0.2.1", access, http.StatusTooManyRequests)
-	try("192.0.2.2", access, http.StatusOK)
+	try("192.0.2.1", wrong, http.StatusTooManyRequests, api.TypeGuesses)
+	try("192.0.2.1", access, http.StatusTooManyRequests, api.TypeGuesses)
+	try("192.0.2.1", "x", http.StatusForbidden, api.TypeDenied)
+	try("192.0.2.2", access, http.StatusOK, "")
 
 	for number := range 90 {
-		try("198.51.100."+strconv.Itoa(number), "x", http.StatusForbidden)
+		try("198.51.100."+strconv.Itoa(number), wrong, http.StatusForbidden, api.TypeTyped)
 	}
 
-	try("192.0.2.3", access, http.StatusTooManyRequests)
+	try("192.0.2.3", access, http.StatusTooManyRequests, api.TypeGuesses)
+	try("192.0.2.3", access+".x", http.StatusTooManyRequests, api.TypeGuesses)
 	room.call(t, &ask{method: http.MethodGet, path: transfers + inside, proof: inbox, header: map[string]string{"X-Forwarded-For": "192.0.2.3"}, status: http.StatusOK})
+
+	// A download that began goes on, whatever others do.
+	try("192.0.2.3", access+"."+ticketed, http.StatusOK, "")
+	try("192.0.2.3", wrong+"."+ticketed, http.StatusForbidden, api.TypeTyped)
+
+	for _, path := range []string{transfers + one + "/index", transfers + one + "/content"} {
+		proof := access + "." + ticketed
+		if strings.HasSuffix(path, "content") {
+			proof = ticketed
+		}
+
+		room.call(t, &ask{method: http.MethodGet, path: path, proof: proof, status: http.StatusOK})
+	}
+
+	room.call(t, &ask{method: http.MethodPut, path: ticket(), proof: access + "." + ticketed, status: http.StatusOK})
+}
+
+func TestARequestEndsWithItsKey(t *testing.T) {
+	t.Parallel()
+
+	room := newPlace(t)
+	room.fill(t)
+	assert.OK(t, room.vault.Keys.Remove("me"))
+	room.call(t, &ask{method: http.MethodGet, path: requests + other + "/invitation", proof: send, status: http.StatusGone, kind: api.TypeClosed})
+	room.call(t, &ask{method: http.MethodPut, path: requests + other + "/transfers/" + absent, proof: send, body: guest(), status: http.StatusGone, kind: api.TypeClosed})
+	room.call(t, &ask{method: http.MethodGet, path: transfers + inside, proof: inbox, status: http.StatusOK})
+	room.call(t, &ask{method: http.MethodGet, path: transfers + one, proof: access, status: http.StatusOK})
 }
 
 func TestEveryRouteIsInTheDocument(t *testing.T) {
@@ -637,7 +688,7 @@ func TestADiskThatFails(t *testing.T) {
 	fails(&ask{method: http.MethodDelete, path: requests + other, proof: room.me})
 
 	ruin("sessions.json")
-	fails(&ask{method: http.MethodPost, path: session, body: signature(room.me)})
+	room.call(t, &ask{method: http.MethodPost, path: session, body: signature(room.me), status: http.StatusOK})
 	ruin("keys.json")
 	fails(&ask{method: http.MethodGet, path: session, proof: room.me})
 }

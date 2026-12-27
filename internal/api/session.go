@@ -19,7 +19,13 @@ const (
 var errSignIn = problem(http.StatusUnauthorized, TypeSignIn, "this needs a key")
 
 func cookie(request *http.Request) string {
-	for _, name := range []string{secureCookie, plainCookie} {
+	names := []string{secureCookie}
+	if loopback(request.Host) {
+		// Elsewhere another site of the same domain could have set the plain one.
+		names = append(names, plainCookie)
+	}
+
+	for _, name := range names {
 		if found, err := request.Cookie(name); err == nil {
 			return found.Value
 		}
@@ -117,7 +123,7 @@ func (a *API) signIn(writer http.ResponseWriter, request *http.Request) error {
 
 	token := rand.Text() + rand.Text()
 	if err := a.options.Vault.Sessions.Begin(token, key.ID); err != nil {
-		return err //nolint:wrapcheck // it goes to the log as it is
+		a.options.Log.Error("a session only lasts until the server stops", "error", err)
 	}
 
 	setCookie(writer, secure, token, vault.SessionLife)
@@ -143,7 +149,7 @@ func (a *API) signOut(writer http.ResponseWriter, request *http.Request) error {
 
 	if token := cookie(request); token != "" && a.SignedIn(request) {
 		if err := a.options.Vault.Sessions.End(token); err != nil {
-			return err //nolint:wrapcheck // it goes to the log as it is
+			a.options.Log.Error("the disk still has a session that ended", "error", err)
 		}
 	}
 
@@ -155,12 +161,12 @@ func (a *API) signOut(writer http.ResponseWriter, request *http.Request) error {
 }
 
 func (a *API) account(writer http.ResponseWriter, _ *http.Request, key *vault.Key) error {
-	usage, err := a.options.Vault.Usage()
+	room, err := a.options.Vault.Allowance(key.ID)
 	if err != nil {
 		return err //nolint:wrapcheck // it goes to the log as it is
 	}
 
-	a.reply(writer, http.StatusOK, &Account{Name: key.Name, Longest: int64(a.options.Longest / time.Second), Room: usage.Left})
+	a.reply(writer, http.StatusOK, &Account{Name: key.Name, Longest: int64(a.options.Longest / time.Second), Room: room})
 
 	return nil
 }

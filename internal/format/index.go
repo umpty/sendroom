@@ -24,6 +24,8 @@ const (
 	// longestPath is how long a name with its directories can be, in bytes.
 	longestPath  = 1024
 	longestTitle = 200
+	// Reserved is how the directory begins in which a download arrives. Nothing in a transfer can have such a name.
+	Reserved     = ".sendroom-"
 	largestTotal = math.MaxInt64 / 4
 )
 
@@ -124,6 +126,8 @@ func (i *Index) check() error {
 
 // CheckPath refuses names that lead out of a directory or that no system can show.
 func CheckPath(name string) error {
+	start := []rune(name)
+	reserved := strings.EqualFold(string(start[:min(len(start), len(Reserved))]), Reserved)
 	shown := len(name) <= longestPath && utf8.ValidString(name) && !strings.ContainsFunc(name, unicode.IsControl)
 
 	// Nothing that is empty between two slashes, so no slash at the start or the end either.
@@ -131,7 +135,7 @@ func CheckPath(name string) error {
 		return part == "" || part == "." || part == ".."
 	})
 
-	if !shown || !inside {
+	if reserved || !shown || !inside {
 		return fmt.Errorf("%w: %q", ErrName, name)
 	}
 

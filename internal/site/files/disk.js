@@ -1,4 +1,4 @@
-import { i as run } from "./job.js";
+import { a as run } from "./job.js";
 import { w as wordFor } from "./api.js";
 // src/disk.worker.ts
 var stop = new AbortController();

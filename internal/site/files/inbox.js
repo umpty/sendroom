@@ -3,7 +3,7 @@ import { a as inbox, f as remove, w as wordFor } from "./api.js";
 import { a as show, c as say, i as run, o as countText, r as make, s as dateText, t as find } from "./dom.js";
 import { n as enter } from "./encoding.js";
 import { t as read } from "./link.js";
-import { n as open, r as sweep, t as draw } from "./received.js";
+import { a as sweep, n as open, t as draw } from "./received.js";
 import { t as confirming } from "./confirm.js";
 // src/pages/inbox.ts
 var state = find("#state", HTMLElement);
@@ -34,7 +34,7 @@ async function load() {
 		envelope.append(make("div", { className: "row spread" }, head, deleter), trouble);
 		list.append(envelope);
 		try {
-			envelope.append(draw(await open(one, access, identity), access, trouble));
+			envelope.append(draw(await open(one, access, identity), () => access, trouble));
 		} catch (error) {
 			trouble.textContent = say(wordFor(error));
 		}
