@@ -1,3 +1,19 @@
 module github.com/umpty/sendroom
 
 go 1.27.0
+
+require (
+	filippo.io/age v1.4.0
+	github.com/spf13/cobra v1.10.2
+	golang.org/x/crypto v0.62.0
+	golang.org/x/sync v0.25.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/term v0.49.0
+	golang.org/x/text v0.45.0
+)
+
+require (
+	filippo.io/hpke v0.4.0 // indirect
+	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/spf13/pflag v1.0.9 // indirect
+)

@@ -2,42 +2,132 @@
 
 ## Context
 
-What the program talks to: users, files, services, devices.
+One program that is the server and the command. The server is one process with one directory. It talks to:
+
+- Senders, who have a key, or the link of a request.
+- Receivers, who have a link.
+- A reverse proxy in front of it, which does TLS.
+
+The command talks to the server, and to the files of its user.
 
 ## Components
 
 | Component | Responsible for | May depend on |
 |---|---|---|
-| | | |
+| `internal/format` | Links, keys, sealing, the list of files. [format.md](format.md) | |
+| `internal/disk` | Writing a file in one step, locks, free space | |
+| `internal/vault` | The directory: transfers, requests, keys, sessions, room, deleting what is over | `disk` |
+| `internal/share` | Dividing places | |
+| `internal/door` | Limiting connections | |
+| `internal/visitor` | Telling visitors apart, and what each can spend | |
+| `internal/api` | HTTP: who asks, limits, answers. [openapi.json](openapi.json) | `vault`, `share`, `door`, `visitor`, `format` for names |
+| `internal/server` | Settings, wiring, start and stop | `api`, `vault`, `door` |
+| `internal/client` | Sending and receiving, going on after a break | `format`, `disk`, the messages of `api` |
+| `internal/visible`, `internal/console` | Text on a terminal | |
+| `cmd/sendroom` | Commands and exit codes | all of them |
+
+The server never opens anything: `vault` and `api` have no key.
 
 ## Concurrency
 
-The one model the program uses: which threads or tasks exist, what each owns, how they communicate.
+Goroutines with an owner that waits for them. A mutex guards the maps of transfers and requests, and one mutex each the state of a transfer. The first is always taken before the second. No bytes of a body are read or written while one is held. A transfer has one writer. A newer connection of the same upload ends the older one and waits until it is done.
 
 ## Data
 
-What is stored, where, in which format, and how the format is versioned.
+Everything is in the data directory, which only its owner can read.
+
+| File | Holds |
+|---|---|
+| `format` | The version of this format |
+| `transfers/<id>/content` | The sealed bytes |
+| `transfers/<id>/state.json` | Sizes, how much arrived, times, limits, hashes of proofs, downloads that are under way |
+| `requests/<id>.json` | Limits, hashes of proofs, the sealed card |
+| `keys.json` | Name and hash of each key |
+| `sessions.json` | Hashes of the sessions of browsers |
+
+A state is written to a new file, flushed and renamed. An answer that says that bytes arrived is given after the disk has them and the state says so. A newer format is refused and left as it is.
 
 ## Flows
 
-The paths that matter most, step by step.
+### Sending
+
+1. The sender makes the secrets, seals the list of files, and announces both sizes. The server takes the room for it, or says that there is none. Nothing was sent until here.
+2. The sealed bytes go up in pieces of 16 MiB, each at an offset. What arrives before a connection breaks stays. Then the sender asks where the server is, and goes on from there.
+3. With the last byte the time starts to run.
+
+A transfer that is not complete is deleted 24 hours after its last byte.
+
+### Receiving
+
+1. The receiver shows the proof and reads the sealed list. That does not count.
+2. It chooses a random ticket and shows its hash. That counts as one download. The same hash again does not count again, so a lost answer costs nothing.
+3. With the ticket it reads the content, any part of it and as often as needed. A download ends when the receiver says so, or an hour after its last byte. After the last one the transfer is deleted.
+
+### Deleting
+
+A transfer that is over is refused from that moment on, and deleted from the disk within 30 seconds. A download that is under way ends. The state goes first, so nothing brings the transfer back when the server is killed in between. When the disk refuses, that is in the log and tried again. Deleting a file does not wipe the blocks of the disk, and does not reach into backups. What stays there is sealed, and its key was never on the server.
+
+## Answers
+
+Every refusal is `application/problem+json` with one of these types:
+
+| Type | Status | Means |
+|---|---|---|
+| `urn:sendroom:invalid` | 400, 411 | The request is wrong |
+| `urn:sendroom:sign-in` | 401 | A key is needed |
+| `urn:sendroom:denied` | 403 | The proof is wrong |
+| `urn:sendroom:foreign-site` | 403 | Another site made the browser ask |
+| `urn:sendroom:insecure` | 403 | Signing in needs HTTPS |
+| `urn:sendroom:gone` | 404 | It is not there, or not any more |
+| `urn:sendroom:too-slow` | 408 | The body did not arrive |
+| `urn:sendroom:offset` | 409 | The upload is at `received` |
+| `urn:sendroom:not-complete` | 409 | The upload is not complete |
+| `urn:sendroom:taken` | 409 | The name belongs to something else |
+| `urn:sendroom:used-up`, `urn:sendroom:closed` | 410 | No downloads left, or the request takes no more |
+| `urn:sendroom:too-large`, `urn:sendroom:request-full` | 413 | Over a limit |
+| `urn:sendroom:busy`, `urn:sendroom:too-many-tries` | 429 | Try again after `Retry-After` |
+| `urn:sendroom:failure` | 500 | The log of the server says why |
+| `urn:sendroom:no-room` | 507 | The disk or the storage is full |
 
 ## Threats
 
+What the sealed bytes protect against is in [format.md](format.md#what-this-protects-against-and-what-not). This is about the server.
+
 | Asset | Entry point | Trust boundary | Threat | Defence |
 |---|---|---|---|---|
-| | | | | |
+| Room on the disk | `PUT /transfers`, `PUT /requests/.../transfers` | Internet | Using the server as free storage | Only a key, or the link of a request that somebody with a key made, within its limits |
+| Room on the disk | The same | Key to server | Filling the disk | All of the room is taken before the first byte, with what other uploads still need. A part of the disk stays free. What is not finished goes after a day |
+| Transfers | Paths and proofs | Internet | Guessing | Ids of 128 bits, proofs of 256. Only hashes are stored, and compared in constant time |
+| A password | The proof to read | Whoever has the link | Trying passwords | 10 wrong ones in 10 minutes for each visitor, 100 a day for each transfer. A page or a program needs 128 MB of memory for each |
+| The server | All paths | Internet | Holding every connection, memory or place | [Shares](#shares) |
+| Files of the user | Names in the list of files | Sender to receiver | A name that leads out of the directory, replaces a file or deceives the eye | Names are checked by the format and again by the system, files are written below an open directory (`os.Root`), nothing is written over, characters that cannot be seen are shown as escapes |
+| Files of the user | `sendroom get` | Server to receiver | Content that is not what was sent | No file has its name before all of them are complete and opened |
+| The session | The pages | Other sites | Requests that another site starts | `SameSite=Strict`, `Sec-Fetch-Site` and `Origin` are checked, `__Host-` cookie that scripts cannot read |
+| Links and keys | Process list, shell history, logs | Other users of the machine | Reading them | Links, keys and passwords are never arguments: they are typed, piped or in the environment. Logs hold ids only, and an id opens nothing |
 
-Out of scope:
+Out of scope: somebody who can read the files of the user who runs the command, because an unfinished upload has to go on without a question; a firewall in front of the server; and hiding who talks to the server.
+
+## Shares
+
+Nothing that is shared is taken by a request before it is known who it belongs to. Every request but signing in shows who it is in its head, and the body of signing in is a few hundred bytes.
+
+| Shared | All of it | What a stranger can take | What is kept apart |
+|---|---|---|---|
+| Connections | 2000 | Any, until somebody needs one: then one goes that nobody claimed, of the address that has the most of them, the oldest | Claimed ones, at most 1500: 500 by uploads, 750 by downloads, 250 by other requests with a key. So at least 500 can be given away |
+| Uploads at once | 500 | None. Somebody with the link of a request gets 100 for that request | 100 for each key |
+| Downloads at once | 750 | None. Somebody with a link gets 50 for that transfer | |
+| Memory | 256 KB for an upload, 32 KB for a download | A head of up to 16 KB for each connection | |
+| Time | | 10 seconds for a head, 10 for a small body | An upload or a download may take as long as it needs, while something moves within 60 seconds |
+| Wrong proofs | 100 a day for each transfer | 10 in 10 minutes for each visitor, but 100 for a transfer | Downloads that have begun go on |
+| Room | The disk | None. Somebody with the link of a request gets what the request allows | |
+
+A visitor is an IPv4 address or an IPv6 network of 64 bits, as the proxy reports it. Wider networks of IPv6 count together: 56 bits for two visitors, 48 bits for four. Without a proxy that reports it, everybody behind the proxy is one visitor.
+
+These stay with strangers:
+
+- Whoever knows the id of a transfer, from ten addresses or more, can use up its wrong tries for a day. Then nobody begins a download of it until some come back, one in about 15 minutes. The id is in the link, and in the logs of a proxy.
+- New connections in such numbers that 500 of them come before a request is complete, which is 5,000 a second when the sender is 100 ms away. That needs a firewall in front.
 
 ## Constraints
 
-Supported platforms and the reference machine that budgets are measured on.
-
-| Budget | Target | Measured by |
-|---|---|---|
-| | | |
-
-## Design tokens
-
-For a project with a screen: the file that defines them.
+Linux, macOS and Windows, on x86-64 and ARM64. The budgets are in [brief.md](brief.md#budgets).
