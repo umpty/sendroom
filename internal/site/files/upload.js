@@ -27,39 +27,33 @@ var Pace = class {
 	}
 };
 // src/upload.ts
-var pieceBytes = 16777216;
-var readBytes = 1048576;
+var pieceBytes = 4194304;
+var zeros = 65536;
 var quiet = 9e4;
-function contentOf(items, size) {
-	let number = 0;
-	let offset = 0;
+async function* contentOf(items, size) {
 	let given = 0;
-	return new ReadableStream({ async pull(controller) {
-		while (number < items.length && offset >= (items[number]?.file.size ?? 0)) {
-			number += 1;
-			offset = 0;
+	for (const { path, file } of items) {
+		const reader = file.stream().getReader();
+		let left = file.size;
+		while (true) {
+			const { value } = await reader.read().catch((cause) => {
+				throw new ChangedError(path, { cause });
+			});
+			if (value === void 0) break;
+			left -= value.length;
+			yield value;
 		}
-		const item = items[number];
-		let block;
-		if (item === void 0) block = new Uint8Array(Math.min(readBytes, size - given));
-		else {
-			const end = Math.min(offset + readBytes, item.file.size);
-			block = await read(item, offset, end);
-			offset = end;
-		}
-		given += block.length;
-		if (block.length > 0) controller.enqueue(block);
-		if (given >= size) controller.close();
-	} }, { highWaterMark: 0 });
-}
-async function read({ path, file }, from, to) {
-	try {
-		const block = new Uint8Array(await file.slice(from, to).arrayBuffer());
-		if (block.length === to - from) return block;
-	} catch (cause) {
-		throw new ChangedError(path, { cause });
+		if (left !== 0) throw new ChangedError(path);
+		given += file.size;
 	}
-	throw new ChangedError(path);
+	for (; given < size; given += zeros) yield new Uint8Array(Math.min(zeros, size - given));
+}
+function streamOf(parts) {
+	return new ReadableStream({ async pull(controller) {
+		const { value, done } = await parts.next();
+		if (done) controller.close();
+		else controller.enqueue(value);
+	} }, { highWaterMark: 0 });
 }
 function pieces(start, stream) {
 	const reader = stream.getReader();
@@ -78,30 +72,29 @@ function pieces(start, stream) {
 	};
 }
 function patch(sending, offset, body) {
-	const { id, proof, size, progress, persistence } = sending;
+	const { request, id, proof, size, progress, persistence } = sending;
 	return new Promise((done, fail) => {
-		const request = new XMLHttpRequest();
+		const over = new AbortController();
 		let watch = setTimeout(() => request.abort(), quiet);
 		const moves = () => {
 			clearTimeout(watch);
 			watch = setTimeout(() => request.abort(), quiet);
 		};
-		const stop = () => request.abort();
 		request.open("PATCH", url(`transfers/${id}/upload`));
 		request.setRequestHeader("Authorization", `Bearer ${proof}`);
 		request.setRequestHeader("Upload-Offset", String(offset));
 		request.setRequestHeader("Content-Type", "application/octet-stream");
-		request.upload.addEventListener("progress", ({ loaded }) => {
+		const moved = ({ loaded }) => {
 			moves();
 			progress({
 				done: offset + loaded,
 				all: size,
 				waits: false
 			});
-		});
-		request.addEventListener("loadend", () => {
+		};
+		const ended = () => {
 			clearTimeout(watch);
-			persistence.signal?.removeEventListener("abort", stop);
+			over.abort();
 			if (request.status === 0) fail(new Interruption("the connection broke"));
 			else if (request.status === 200) try {
 				done(readTransfer(parse(new TextEncoder().encode(request.responseText))));
@@ -112,8 +105,10 @@ function patch(sending, offset, body) {
 				const after = request.getResponseHeader("Retry-After");
 				fail(refusal(request.status, request.responseText, after));
 			}
-		});
-		persistence.signal?.addEventListener("abort", stop);
+		};
+		request.upload.addEventListener("progress", moved, over);
+		request.addEventListener("loadend", ended, over);
+		persistence.signal?.addEventListener("abort", () => request.abort(), over);
 		request.send(body);
 	});
 }
@@ -189,11 +184,12 @@ async function upload({ items, target }, progress, persistence = {}) {
 	const sealer = new Encrypter();
 	sealer.addRecipient(await identityToRecipient(index.identity));
 	const length = padded(total(files));
-	const sealed = await sealer.encrypt(contentOf(items, length));
+	const sealed = await sealer.encrypt(streamOf(contentOf(items, length)));
 	const id = newId();
 	const proof = encode(newSecret());
 	const size = list.length + sealed.size(length);
 	const sending = {
+		request: new XMLHttpRequest(),
 		id,
 		proof,
 		size,

@@ -24,9 +24,14 @@ export class FakeServer {
       status = 0;
       responseText = '';
       #headers = new Headers();
-      #ended = false;
+      #ended = true;
+      #sent: ReturnType<typeof setTimeout> | undefined;
 
-      open(): void {}
+      open(): void {
+        clearTimeout(this.#sent);
+        this.#ended = false;
+        this.#headers = new Headers();
+      }
 
       setRequestHeader(name: string, value: string): void {
         this.#headers.set(name, value);
@@ -51,7 +56,7 @@ export class FakeServer {
 
       send(body: Uint8Array): void {
         const data = body.slice();
-        setTimeout(() => {
+        this.#sent = setTimeout(() => {
           this.upload.dispatchEvent(new ProgressEvent('progress', { loaded: data.length / 2 }));
           const offset = Number(this.#headers.get('Upload-Offset'));
           const [status, text] = server.patch(offset, data);
