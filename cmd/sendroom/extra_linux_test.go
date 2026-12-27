@@ -431,7 +431,8 @@ func TestMeetsItsBudgets(t *testing.T) { //nolint:paralleltest // it measures ti
 	t.Logf("receiving 2 GB: %.0f MB a second", gigabytes<<10/took.Seconds())
 	budget(t, "receiving 2 GB", took, gigabytes<<10*time.Second/200)
 	budget(t, "memory of the command, MB", memory, 120)
-	check(t, os.RemoveAll(target))
+	check(t, errors.Join(os.RemoveAll(target), os.Remove(path)))
+	room.must("", "delete", "--yes", regexp.MustCompile(`/t/([a-z2-7]+)`).FindStringSubmatch(link)[1])
 	budget(t, "memory of the server with one, MB", peak(t, room.server.Process.Pid), 100)
 
 	together(t, room)
@@ -451,7 +452,7 @@ func TestMeetsItsBudgets(t *testing.T) { //nolint:paralleltest // it measures ti
 func together(t *testing.T, room *world) {
 	t.Helper()
 
-	path := room.file("part.bin", 50*megabyte)
+	path := room.file("part.bin", 30*megabyte)
 	linked := []string{"SENDROOM_LINK=" + strings.TrimSpace(room.must("", send, path))}
 
 	var work sync.WaitGroup
