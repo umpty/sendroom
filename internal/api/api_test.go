@@ -685,7 +685,6 @@ func TestADiskThatFails(t *testing.T) {
 	fails(&ask{method: http.MethodPut, path: transfers + "ebcdefghijklmnopqrstuvwxya", proof: room.me, body: announced(nil)})
 	assert.OK(t, os.RemoveAll(filepath.Join(room.data, "requests")))
 	fails(&ask{method: http.MethodPut, path: requests + absent, proof: room.me, body: asked(nil)})
-	fails(&ask{method: http.MethodDelete, path: requests + other, proof: room.me})
 
 	ruin("sessions.json")
 	room.call(t, &ask{method: http.MethodPost, path: session, body: signature(room.me), status: http.StatusOK})

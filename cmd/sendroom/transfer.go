@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -257,7 +258,12 @@ func (s *sendOptions) connect(ctx context.Context, screen *console.Console, want
 		return nil, explain(err)
 	}
 
-	screen.Note(fmt.Sprintf("Request: %q, takes %s and %s until %s", invited.Title,
+	title := "without a title"
+	if invited.Title != "" {
+		title = strconv.Quote(invited.Title)
+	}
+
+	screen.Note(fmt.Sprintf("Request: %s, takes %s and %s until %s", title,
 		console.Count(invited.Transfers, "upload", "uploads"), console.Size(invited.Bytes), console.When(invited.Expires)))
 
 	wanted.Request = link
