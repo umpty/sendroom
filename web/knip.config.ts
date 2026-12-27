@@ -15,7 +15,7 @@ function imports(text: string, path: string): string {
 }
 
 const config: KnipConfig = {
-  entry: ['html-validate.config.ts', 'src/*.worker.ts'],
+  entry: ['html-validate.config.ts', 'src/*.worker.ts', 'test/large/browser.ts'],
   project: ['src/**/*.{ts,css}', 'test/**/*.ts', '*.config.ts'],
   ignoreDependencies: ['@biomejs/biome'],
   compilers: { css: imports },

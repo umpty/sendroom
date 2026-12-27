@@ -5,14 +5,14 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// These tests attack a server from outside, in every way that needs neither a key nor a link.
+// These tests attack a server from outside, in every way that needs neither a key nor a link. Other systems than Linux
+// refuse connections by themselves when so many come at once.
 
 // storm opens connections that send the start of a request and then nothing.
 type storm struct {
@@ -151,10 +151,6 @@ func ordinary(t *testing.T, room *world, client *http.Client, secret string) {
 func TestStrangersDoNotStopTheOthers(t *testing.T) {
 	t.Parallel()
 
-	if runtime.GOOS != "linux" {
-		t.Skip("other systems refuse connections by themselves when so many come at once")
-	}
-
 	for _, test := range storms() {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -168,7 +164,7 @@ func TestStrangersDoNotStopTheOthers(t *testing.T) {
 
 			time.Sleep(3 * time.Second)
 			ordinary(t, room, &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, strings.TrimSpace(room.must("", key, "add", "page")))
-			t.Logf("%d unfinished ones in a second", stop())
+			t.Logf("%d unfinished ones in a second, memory of the server %d MB", stop(), peak(t, room.server.Process.Pid))
 		})
 	}
 }

@@ -71,7 +71,7 @@ test('files go from page to page and to the program', async ({ signed, room, bro
   const one = await saved(page, 'Save large.bin');
   expect(one.name).toBe('large.bin');
   expect(readFileSync(one.path).equals(large)).toBe(true);
-  await expect(page.getByText('Saved large.bin')).toBeVisible();
+  await expect(page.getByText(/^(Saved|Check your downloads for) large.bin$/)).toBeVisible();
   await expect(page.getByText(/2 downloads left$/)).toBeVisible();
 
   const all = await saved(page, 'Save all files as an archive');

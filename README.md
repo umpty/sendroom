@@ -67,7 +67,7 @@ In another terminal, make a key for everybody who may send:
 sendroom key add anna
 ```
 
-Anna opens `http://127.0.0.1:8080`, signs in with the key that this printed, chooses files and gets a link. Whoever opens the link saves the files, one by one or all of them as an archive. Neither of them needs anything but a browser.
+Anna opens `http://127.0.0.1:8080`, signs in with the key that this printed, chooses files and gets a link. Whoever opens the link saves the files, one by one or all of them as an archive. Neither of them needs anything but a browser. Files of 5 GB went through Chrome, Firefox and Safari without filling the memory. [What was measured](docs/browsers.md). What a browser sends goes on after a break as long as its page stays open.
 
 ### On the command line
 
