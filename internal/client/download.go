@@ -26,7 +26,7 @@ import (
 
 const (
 	// workPrefix is how the directory begins in which files arrive.
-	workPrefix = ".sendroom-"
+	workPrefix = format.Reserved
 	// noteEvery is after how many bytes a download writes down how far it is.
 	noteEvery = 64 << 20
 	// syncs is how many files are flushed to the disk at once.
@@ -52,19 +52,47 @@ type Received struct {
 	proof  string
 }
 
-// Open reads the list of files behind a link. It does not count as a download.
-func (c *Client) Open(ctx context.Context, link *format.Link, password string) (*Received, error) {
+// Ticket returns that of a download into a directory that was stopped, or nothing. With it the download goes on even
+// when others have tried too many passwords.
+func Ticket(directory, id string) string {
+	var one note
+	if !format.ValidID(id) || disk.ReadJSON(filepath.Join(directory, workPrefix+id, stateName), &one) != nil {
+		return ""
+	}
+
+	return one.Ticket
+}
+
+// with adds a ticket to a proof.
+func with(proof, ticket string) string {
+	if ticket == "" {
+		return proof
+	}
+
+	return proof + "." + ticket
+}
+
+// Open reads the list of files behind a link. It does not count as a download. The ticket is that of a download that was
+// stopped, or empty.
+func (c *Client) Open(ctx context.Context, link *format.Link, password, ticket string) (*Received, error) {
 	room, key, err := enter(link, password)
 	if err != nil {
 		return nil, err
 	}
 
 	var transfer api.Transfer
-	if err := c.exchange(ctx, http.MethodGet, "transfers/"+link.ID, room.Access, nil, &transfer); err != nil {
+	if problem := c.exchange(ctx, http.MethodGet, "transfers/"+link.ID, with(room.Proof(), ticket), nil, &transfer); problem != nil {
+		return nil, problem
+	}
+
+	received, err := c.list(ctx, &transfer, with(room.Proof(), ticket), key)
+	if err != nil {
 		return nil, err
 	}
 
-	return c.list(ctx, &transfer, room.Access, key)
+	received.proof = room.Proof()
+
+	return received, nil
 }
 
 func (c *Client) list(ctx context.Context, transfer *api.Transfer, proof string, key age.Identity) (*Received, error) {
@@ -173,6 +201,27 @@ func Saved(directory string, one *Received) bool {
 	return target.Close() == nil && saved
 }
 
+// Tidy removes what is left of a download after all of its files got their names.
+func (r *Received) Tidy(directory string) error {
+	work := filepath.Join(directory, workPrefix+r.Transfer.ID)
+
+	lock, err := disk.Lock(filepath.Join(work, lockName), false)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, disk.ErrLocked) {
+		// Nothing is left, or another program is at it.
+		return nil
+	}
+
+	if err == nil {
+		err = errors.Join(lock.Close(), os.RemoveAll(work))
+	}
+
+	if err != nil {
+		return fmt.Errorf("the files are complete, but %q stays: %w", work, err)
+	}
+
+	return nil
+}
+
 // Begun tells whether a directory has a part of a transfer that Save goes on with.
 func (r *Received) Begun(directory string) bool {
 	info, err := os.Lstat(filepath.Join(directory, workPrefix+r.Transfer.ID))
@@ -236,7 +285,7 @@ func (a *arrival) save(ctx context.Context, directory string) error {
 
 // hopeless tells whether the same command would fail again.
 func hopeless(err error) bool {
-	return Is(err, api.TypeGone) || Is(err, api.TypeUsed) || Is(err, api.TypeDenied) || errors.Is(err, format.ErrDamage)
+	return Is(err, api.TypeGone) || Is(err, api.TypeUsed) || Is(err, api.TypeDenied) || Is(err, api.TypeTyped) || errors.Is(err, format.ErrDamage)
 }
 
 func (a *arrival) ticketPath() string {
@@ -354,7 +403,12 @@ func (a *arrival) fetch(ctx context.Context, notes string) error {
 		return fmt.Errorf("state: %w", err)
 	}
 
-	if err := a.client.exchange(ctx, http.MethodPut, a.ticketPath(), a.proof, nil, nil); err != nil {
+	proof := a.proof
+	if a.Transfer.Request == "" {
+		proof = with(proof, a.note.Ticket)
+	}
+
+	if err := a.client.exchange(ctx, http.MethodPut, a.ticketPath(), proof, nil, nil); err != nil {
 		return err
 	}
 
@@ -407,7 +461,7 @@ func unsealed(ctx context.Context, err error) error {
 	_, answer := errors.AsType[*api.Problem](err)
 	_, foreign := errors.AsType[*answerError](err)
 
-	if answer || foreign || errors.Is(err, errStalled) || errors.Is(err, errAnswer) {
+	if answer || foreign || errors.Is(err, ErrStalled) || errors.Is(err, errAnswer) {
 		return err
 	}
 

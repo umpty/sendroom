@@ -1,7 +1,7 @@
 import { C as Refusal, n as begin, r as bytes, w as wordFor } from "./api.js";
 import { a as show, c as say, d as visible, l as sizeText, o as countText, r as make, t as find } from "./dom.js";
 import { a as newId, o as newSecret, r as hash, t as encode } from "./encoding.js";
-import { i as run, n as newJob, r as pack, t as isReport } from "./job.js";
+import { a as run, i as pack, n as jobSize, r as newJob, t as isReport } from "./job.js";
 import { r as openIndex, s as total } from "./list.js";
 import { i as busy, n as trusted, r as Meter, t as beside } from "./trusted.js";
 // src/ways.ts
@@ -150,25 +150,46 @@ async function sweep(now = Date.now()) {
 		if (made !== void 0 && now - Number(made) > 36e5) await root.removeEntry(name).catch(() => void 0);
 	}
 }
+// src/ticket.ts
+var name = (id) => `ticket-${id}`;
+function ticketFor(id) {
+	try {
+		return sessionStorage.getItem(name(id)) ?? void 0;
+	} catch {
+		return;
+	}
+}
+function takeTicket(id) {
+	const ticket = ticketFor(id) ?? encode(newSecret());
+	try {
+		sessionStorage.setItem(name(id), ticket);
+	} catch {}
+	return ticket;
+}
+function proofOf({ link, access }, ticket) {
+	return [
+		link,
+		access,
+		ticket
+	].filter((part) => part !== void 0).join(".");
+}
 // src/received.ts
 var largestSealed = 8388608;
-async function open(transfer, access, identity) {
+async function open(transfer, proof, identity) {
 	if (transfer.indexSize > largestSealed) throw new Refusal("strange", 200);
 	const sealed = await bytes({
 		path: `transfers/${transfer.id}/index`,
-		proof: access
+		proof
 	});
 	return {
 		transfer,
 		index: await openIndex(sealed, identity)
 	};
 }
-function draw({ transfer, index }, access, problem, counted = () => void 0) {
+function draw({ transfer, index }, proof, problem, counted = () => void 0) {
 	const files = pack(index.files);
-	const ticket = encode(newSecret());
 	const source = {
 		id: transfer.id,
-		ticket,
 		size: transfer.size - transfer.indexSize,
 		identity: index.identity
 	};
@@ -178,9 +199,13 @@ function draw({ transfer, index }, access, problem, counted = () => void 0) {
 		hidden: true
 	});
 	const start = async (chosen, archive) => {
-		const job = newJob(source, index.files, chosen, archive);
-		const way = await wayFor(job.size);
+		const way = await wayFor(jobSize(chosen));
 		if (way === void 0) throw new SaveError("large");
+		const ticket = takeTicket(transfer.id);
+		const job = newJob({
+			...source,
+			ticket
+		}, index.files, chosen, archive);
 		const stop = new AbortController();
 		const meter = new Meter("Opening");
 		const cancel = make("button", {
@@ -190,7 +215,7 @@ function draw({ transfer, index }, access, problem, counted = () => void 0) {
 		cancel.addEventListener("click", () => stop.abort());
 		going.replaceChildren(meter.element, cancel);
 		show(going, true);
-		counted(await begin(transfer.id, access, hash(ticket)));
+		counted(await begin(transfer.id, proof(), hash(ticket)));
 		const progress = (done, waits) => meter.set(done, job.size, waits);
 		await busy(save(job, way, {
 			progress,
@@ -236,4 +261,4 @@ function draw({ transfer, index }, access, problem, counted = () => void 0) {
 	}
 	return make("div", { className: "progress" }, head, going, list);
 }
-export { open as n, sweep as r, draw as t };
+export { sweep as a, ticketFor as i, open as n, proofOf as r, draw as t };

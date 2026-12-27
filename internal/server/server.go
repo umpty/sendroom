@@ -41,7 +41,7 @@ type server struct {
 // Run serves until the context ends.
 func Run(ctx context.Context, settings *Settings, version string, log *slog.Logger) error {
 	opened, err := vault.Open(&vault.Options{
-		Directory: settings.Data, MaxStorage: settings.MaxStorage, MinFree: settings.MinFree, Now: time.Now, Log: log,
+		Directory: settings.Data, MaxStorage: settings.MaxStorage, MinFree: settings.MinFree, KeyShare: settings.KeyShare, Now: time.Now, Log: log,
 	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", settings.Data, err)

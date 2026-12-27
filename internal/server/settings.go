@@ -27,6 +27,7 @@ var (
 	ErrSize     = errors.New("needs a size such as 500M, 25G or 2T")
 	ErrDuration = errors.New("needs a time such as 12h or 30d")
 	ErrRange    = errors.New("is out of range")
+	errPercent  = errors.New("is 1 to 100")
 	errListen   = errors.New("needs a host and a port, such as 127.0.0.1:8080 or :8080")
 	errNoHome   = errors.New("no directory for data is known, set SENDROOM_DATA")
 )
@@ -47,6 +48,7 @@ func SettingList() []Setting {
 		{"max-expiry", "SENDROOM_MAX_EXPIRY", "30d", "longest time that files can be kept"},
 		{"max-storage", "SENDROOM_MAX_STORAGE", "0", "most room for all files together, 0 for no limit but the disk"},
 		{"min-free", "SENDROOM_MIN_FREE", "1G", "take no files when the disk would have less free than this"},
+		{"key-share", "SENDROOM_KEY_SHARE", "50", "most of all room that the files of one key can take when there are more keys, in percent"},
 	}
 }
 
@@ -68,6 +70,7 @@ type Settings struct {
 	Longest    time.Duration
 	MaxStorage int64
 	MinFree    int64
+	KeyShare   int64
 }
 
 // Parse checks the settings. The function gives the text of a setting by the name of its option.
@@ -98,6 +101,9 @@ func Parse(text func(option string) string) (*Settings, error) {
 	settings.MinFree, err = ParseSize(text("min-free"))
 	check("min-free", err)
 
+	settings.KeyShare, err = parsePercent(text("key-share"))
+	check("key-share", err)
+
 	return settings, errors.Join(problems...)
 }
 
@@ -125,6 +131,15 @@ func DataDirectory(text string) (string, error) {
 	}
 
 	return filepath.Join(home, ".local", "share", program), nil
+}
+
+func parsePercent(text string) (int64, error) {
+	number, err := strconv.ParseInt(strings.TrimSuffix(text, "%"), 10, 64)
+	if err != nil || number < 1 || number > 100 {
+		return 0, errPercent
+	}
+
+	return number, nil
 }
 
 func checkListen(address string) error {

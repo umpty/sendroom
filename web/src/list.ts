@@ -6,6 +6,8 @@ import { paddedIndex } from './size.ts';
 const version = 1;
 const mostFiles = 10_000;
 const longestPath = 1024;
+/** A download of the program arrives in a directory of such a name. */
+const reserved = '.SENDROOM-';
 const longestTitle = 200;
 const largestTotal = 2 ** 50;
 const cardBytes = 4096;
@@ -26,6 +28,7 @@ function isAllowed(path: string): boolean {
   const parts = path.split('/');
   return (
     encoder.encode(path).length <= longestPath &&
+    !path.toUpperCase().startsWith(reserved) &&
     !/[\p{Cc}\p{Cs}\\]/u.test(path) &&
     parts.every((part) => part !== '' && part !== '.' && part !== '..')
   );

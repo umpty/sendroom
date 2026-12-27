@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -126,8 +127,10 @@ func TestSurvivesAFullDisk(t *testing.T) { //nolint:paralleltest // it measures 
 
 	defer func() { room.stop() }()
 
-	room.login()
+	secret := strings.TrimSpace(room.must("", key, "add", "me"))
+	room.must(secret, login, room.address)
 
+	asked := objects(t, room.must("", request, "--json"))[0]
 	first := room.file("first.bin", 20*megabyte)
 	link := room.must("", send, first)
 
@@ -166,12 +169,22 @@ func TestSurvivesAFullDisk(t *testing.T) { //nolint:paralleltest // it measures 
 	file, err := os.OpenFile(filler, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // see above
 	check(t, err)
 
-	for err == nil {
-		_, err = file.Write(make([]byte, 64<<10))
+	// Down to the last block.
+	for _, portion := range []int{64 << 10, 4 << 10} {
+		for err = nil; err == nil; {
+			_, err = file.Write(make([]byte, portion))
+		}
 	}
 
 	check(t, file.Close())
 	time.Sleep(3 * time.Second)
+
+	// Whoever wants to make room has to sign in first, and delete something.
+	if status, err := room.signIn(http.DefaultClient, secret); status != http.StatusOK {
+		t.Errorf("signing in on a full disk: %d %v", status, err)
+	}
+
+	room.must("", "delete", "--yes", fmt.Sprint(asked["id"]))
 
 	target := t.TempDir()
 	room.must(link, get, output, target)

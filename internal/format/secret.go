@@ -20,6 +20,7 @@ const (
 	idBytes     = 16
 	labelKey    = "sendroom/v1/identity"
 	labelAccess = "sendroom/v1/access"
+	labelLink   = "sendroom/v1/link"
 	labelSalt   = "sendroom/v1/password"
 
 	scryptCost   = 1 << 17
@@ -32,9 +33,12 @@ var ErrSecret = errors.New("not a secret")
 // Secret is the random part of a link that the server never sees.
 type Secret [secretBytes]byte
 
-// Room is what follows from a secret: the key that opens what is sealed, and the proof that somebody has the link.
+// Room is what follows from a secret: the key that opens what is sealed, and the proofs for the server. None of them says
+// anything about the others.
 type Room struct {
-	// Access is what the server asks for before it hands out anything. It says nothing about the key.
+	// Link shows that somebody has the link. The password is not in it, so the server knows who may try one.
+	Link string
+	// Access shows that somebody has the link and its password.
 	Access string
 	// Identity is the private key as age writes it.
 	Identity string
@@ -106,18 +110,25 @@ func (s Secret) Room(password string) (*Room, error) {
 		material = append(s.bytes(), stretched...)
 	}
 
-	seed, err := hkdf.Key(sha256.New, material, nil, labelKey, secretBytes)
-	if err != nil {
-		return nil, fmt.Errorf("key: %w", err)
+	var derived [3][]byte
+
+	for index, from := range []struct {
+		material []byte
+		label    string
+	}{{s[:], labelLink}, {material, labelAccess}, {material, labelKey}} {
+		key, err := hkdf.Key(sha256.New, from.material, nil, from.label, secretBytes)
+		if err != nil {
+			return nil, fmt.Errorf("key: %w", err)
+		}
+
+		derived[index] = key
 	}
 
-	access, err := hkdf.Key(sha256.New, material, nil, labelAccess, secretBytes)
-	if err != nil {
-		return nil, fmt.Errorf("proof: %w", err)
-	}
-
-	return &Room{Access: Encode(access), Identity: identityText(seed)}, nil
+	return &Room{Link: Encode(derived[0]), Access: Encode(derived[1]), Identity: identityText(derived[2])}, nil
 }
+
+// Proof is what a receiver shows the server.
+func (r *Room) Proof() string { return r.Link + "." + r.Access }
 
 // Key returns the private key.
 func (r *Room) Key() (*age.HybridIdentity, error) { return parseIdentity(r.Identity) }

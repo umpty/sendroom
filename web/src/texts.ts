@@ -2,7 +2,7 @@
 const problems: Readonly<Record<string, string>> = {
   'sign-in': 'Signed out. Sign in again',
   denied: 'The link is damaged',
-  password: 'Wrong password',
+  'wrong-password': 'Wrong password',
   key: 'Unknown key',
   insecure: 'This page needs HTTPS',
   gone: 'Nothing is here any more',
@@ -10,6 +10,7 @@ const problems: Readonly<Record<string, string>> = {
   closed: 'The request is closed',
   'not-complete': 'The upload is not complete yet',
   'no-room': 'The server is full',
+  'key-full': 'No room left for this',
   'request-full': 'The request takes no more',
   'too-large': 'Too large for the server',
   'too-many-tries': 'Too many tries. Wait some minutes',

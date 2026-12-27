@@ -38,7 +38,7 @@ async function load(): Promise<void> {
     envelope.append(make('div', { className: 'row spread' }, head, deleter), trouble);
     list.append(envelope);
     try {
-      envelope.append(draw(await open(one, access, identity), access, trouble));
+      envelope.append(draw(await open(one, access, identity), () => access, trouble));
     } catch (error) {
       // Anybody with the link can send rubbish. It does not stand in the way of the rest.
       trouble.textContent = say(wordFor(error));

@@ -6,6 +6,7 @@ import { wordFor } from '../problem.ts';
 import { draw, open } from '../received.ts';
 import { sweep } from '../save.ts';
 import { countText, dateText, say } from '../texts.ts';
+import { proofOf, ticketFor } from '../ticket.ts';
 
 const envelope = find('.envelope', HTMLElement);
 const state = find('#state', HTMLElement);
@@ -23,9 +24,10 @@ function describe({ expires, limit, used }: Transfer): void {
 
 async function unlock(link: Link, typed: string): Promise<void> {
   const room = await enter(link.secret, typed);
-  const received = await open(await transfer(link.id, room.access), room.access, room.identity);
+  const proof = () => proofOf(room, ticketFor(link.id));
+  const received = await open(await transfer(link.id, proof()), proof(), room.identity);
   describe(received.transfer);
-  content.replaceChildren(draw(received, room.access, problem, describe));
+  content.replaceChildren(draw(received, proof, problem, describe));
   envelope.removeAttribute('data-closed');
   show(form, false);
 }
@@ -44,8 +46,8 @@ function start(): void {
     unlock(link, password.value)
       .catch((error: unknown) => {
         const word = wordFor(error);
-        problem.textContent = say(word === 'denied' ? 'password' : word);
-        password.ariaInvalid = String(word === 'denied');
+        problem.textContent = say(word);
+        password.ariaInvalid = String(word === 'wrong-password');
         password.focus();
       })
       .finally(() => {

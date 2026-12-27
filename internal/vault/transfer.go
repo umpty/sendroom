@@ -21,7 +21,8 @@ type Transfer struct {
 	// Owner is the key that made it, or that made the request it belongs to.
 	Owner   string `json:"owner"`
 	Request string `json:"request,omitempty"`
-	// Access and Upload are the hashes of the proofs that let somebody read and write.
+	// Link, Access and Upload are the hashes of the proofs that let somebody try a password, read and write.
+	Link   string `json:"link,omitempty"`
 	Access string `json:"access,omitempty"`
 	Upload string `json:"upload"`
 	// Size is how many bytes there are, of which the first Index are the sealed list of files.
@@ -142,7 +143,7 @@ func (v *Vault) Create(wanted *Transfer) (Transfer, error) {
 
 	err := os.Mkdir(v.path(transfersName, one.ID), disk.PrivateRoom)
 	if err == nil {
-		err = v.save(&one.Transfer)
+		err = errors.Join(v.save(&one.Transfer), disk.Sync(v.path(transfersName)))
 	}
 
 	if err != nil {
@@ -190,6 +191,15 @@ func (v *Vault) fits(wanted *Transfer) error {
 
 	if wanted.Size > usage.Left {
 		return ErrFull
+	}
+
+	left, err := v.share(wanted.Owner, usage)
+	if err != nil {
+		return err
+	}
+
+	if wanted.Size > left {
+		return ErrShare
 	}
 
 	return nil
@@ -416,6 +426,10 @@ func (v *Vault) drop(one *holder, why string) error {
 
 	if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
 		return v.stays(one.ID, ErrTaken)
+	}
+
+	if err := disk.Sync(v.path(transfersName)); err != nil {
+		return v.stays(one.ID, err)
 	}
 
 	v.forget(one.ID)

@@ -237,6 +237,28 @@ func TestRequests(t *testing.T) {
 	room.same(path, saved[0])
 	contains(t, "again", room.run(keep, get, "--output", target).stderr, "Already there")
 
+	// One that cannot be saved does not stand in the way of another one.
+	second := room.file("b", 1000)
+	guest.must(give, send, "--to-request", second)
+	check(t, os.Remove(saved[0]))
+	check(t, os.WriteFile(saved[0], []byte("mine"), 0o600))
+
+	done = room.run(keep, get, "--output", target)
+	contains(t, "one is in the way", done.stderr, "not saved: ", "is there already", "not everything")
+
+	if done.code != 1 {
+		t.Errorf("exit code %d", done.code)
+	}
+
+	others, err := filepath.Glob(filepath.Join(target, "*", "b"))
+	check(t, err)
+
+	if len(others) != 1 {
+		t.Fatal("the other one is not there")
+	}
+
+	room.same(second, others[0])
+
 	contains(t, "the wrong link", room.run(give, get).stderr, "send --to-request")
 	contains(t, "the wrong link", guest.run(keep, send, "--to-request", path).stderr, "sendroom get")
 

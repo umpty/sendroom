@@ -185,6 +185,10 @@ function pack(files) {
 		return packed;
 	});
 }
+function jobSize(chosen) {
+	const [first] = chosen;
+	return chosen.length === 1 && first !== void 0 ? first.size : zipSize(chosen);
+}
 function newJob(source, all, chosen, archive) {
 	const [first] = chosen;
 	const alone = chosen.length === 1 && first !== void 0;
@@ -192,7 +196,7 @@ function newJob(source, all, chosen, archive) {
 		source,
 		length: padded(total(all)),
 		name: alone ? first.path.split("/").at(-1) ?? "" : archive,
-		size: alone ? first.size : zipSize(chosen),
+		size: jobSize(chosen),
 		files: chosen,
 		archive: !alone
 	};
@@ -209,4 +213,4 @@ async function* run(job, persistence = {}) {
 function isReport(value) {
 	return typeof value === "object" && value !== null && "kind" in value;
 }
-export { run as i, newJob as n, pack as r, isReport as t };
+export { run as a, pack as i, jobSize as n, newJob as r, isReport as t };

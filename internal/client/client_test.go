@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -108,7 +109,7 @@ func (p *place) get(t *testing.T, link *format.Link, password string) string {
 	t.Helper()
 
 	target := t.TempDir()
-	received := assert.Must(p.client.Open(t.Context(), link, password))(t)
+	received := assert.Must(p.client.Open(t.Context(), link, password, ""))(t)
 	assert.OK(t, received.Save(t.Context(), target, func(int64, int64) {}))
 
 	return target
@@ -169,7 +170,7 @@ func TestFilesArriveAsTheyWere(t *testing.T) {
 
 	link := *sent.Link
 	link.Secret = format.NewSecret()
-	_, err := room.client.Open(t.Context(), &link, "")
+	_, err := room.client.Open(t.Context(), &link, "", "")
 	assert.True(t, "another secret opens nothing", client.Is(err, api.TypeDenied))
 }
 
@@ -185,14 +186,14 @@ func TestAPasswordIsNeededBesidesTheLink(t *testing.T) {
 	assert.True(t, "the link says so", sent.Link.Password)
 
 	for _, wrong := range []string{"", "correct hors"} {
-		_, err := room.client.Open(t.Context(), sent.Link, wrong)
-		assert.True(t, "wrong password", client.Is(err, api.TypeDenied))
+		_, err := room.client.Open(t.Context(), sent.Link, wrong, "")
+		assert.True(t, "wrong password", client.Is(err, api.TypeTyped))
 	}
 
 	same(t, room.get(t, sent.Link, "correct horse"), room.files)
 
 	for range 10 {
-		_, err := room.client.Open(t.Context(), sent.Link, "")
+		_, err := room.client.Open(t.Context(), sent.Link, "", "")
 		if client.Is(err, api.TypeGuesses) {
 			return
 		}
@@ -275,7 +276,7 @@ func TestATransferSurvivesBrokenConnections(t *testing.T) {
 	assert.True(t, "the upload was cut", uploads > 2)
 
 	target := t.TempDir()
-	received := assert.Must(weak.Open(t.Context(), sent.Link, ""))(t)
+	received := assert.Must(weak.Open(t.Context(), sent.Link, "", ""))(t)
 	assert.OK(t, received.Save(t.Context(), target, func(int64, int64) {}))
 	assert.True(t, "the download was cut", retries.Load() > uploads+1)
 	same(t, target, room.files)
@@ -395,13 +396,31 @@ func TestADownloadGoesOnInAnotherRun(t *testing.T) {
 	sent := assert.Must(room.client.Send(t.Context(), wanted))(t)
 
 	target := t.TempDir()
-	received := assert.Must(room.client.Open(t.Context(), sent.Link, ""))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, "", ""))(t)
 	ctx, progress := stopAt(t, 72*megabyte)
 	assert.Is(t, "stopped", received.Save(ctx, target, progress), errStop)
 	assert.Equal(t, "no file has its name", len(assert.Must(filepath.Glob(filepath.Join(target, "[a-z]*")))(t)), 0)
 
 	first := int64(-1)
 
+	// The ticket was written down before the server counted it, and with it nobody can hold up the download.
+	ticket := client.Ticket(target, sent.ID)
+	assert.True(t, "there is a ticket", ticket != "" && client.Ticket(t.TempDir(), sent.ID) == "")
+
+	for number := range 101 {
+		request := assert.Must(http.NewRequestWithContext(t.Context(), http.MethodGet, room.server.URL+api.Prefix+"transfers/"+sent.ID, http.NoBody))(t)
+		request.Header.Set("X-Forwarded-For", "198.51.100."+strconv.Itoa(number))
+		request.Header.Set("Authorization", "Bearer "+assert.Must(sent.Link.Secret.Room(""))(t).Link+".x")
+
+		response, err := http.DefaultClient.Do(request)
+		assert.OK(t, err)
+		assert.OK(t, response.Body.Close())
+	}
+
+	_, err := room.client.Open(t.Context(), sent.Link, "", "")
+	assert.True(t, "without the ticket it is held up", client.Is(err, api.TypeGuesses))
+
+	received = assert.Must(room.client.Open(t.Context(), sent.Link, "", ticket))(t)
 	assert.OK(t, received.Save(t.Context(), target, func(done, _ int64) {
 		if first < 0 {
 			first = done
@@ -413,6 +432,38 @@ func TestADownloadGoesOnInAnotherRun(t *testing.T) {
 	assert.Equal(t, "the only download was used", len(assert.Must(room.client.Transfers(t.Context(), room.key))(t)), 0)
 	assert.True(t, "it knows that it has them", client.Saved(target, received))
 	assert.True(t, "and when it does not", !client.Saved(t.TempDir(), received))
+
+	// A run that was killed at its very end.
+	work := filepath.Join(target, ".sendroom-"+sent.ID)
+	assert.OK(t, os.Mkdir(work, 0o700))
+	write(t, filepath.Join(work, "state.json"), 5)
+	assert.OK(t, received.Tidy(target))
+	assert.OK(t, received.Tidy(target))
+	assert.Equal(t, "nothing else is there", len(assert.Must(os.ReadDir(target))(t)), 4)
+}
+
+// The server may have counted a download whose answer never came.
+func TestTheTicketIsWrittenDownFirst(t *testing.T) {
+	t.Parallel()
+
+	room := newPlace(t)
+	write(t, filepath.Join(room.files, name), 10)
+
+	wanted := room.sending(t, filepath.Join(room.files, name))
+	wanted.Downloads = 1
+	sent := assert.Must(room.client.Send(t.Context(), wanted))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, "", ""))(t)
+	target := t.TempDir()
+	tickets := make(chan string, 1)
+
+	refuse := http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		tickets <- client.Ticket(target, sent.ID)
+
+		writer.WriteHeader(http.StatusInternalServerError)
+	})
+	room.answer.Store(&refuse)
+	assert.True(t, "refused", received.Save(t.Context(), target, func(int64, int64) {}) != nil)
+	assert.True(t, "the ticket was there", <-tickets != "")
 }
 
 func TestNothingIsWrittenOver(t *testing.T) {
@@ -423,7 +474,7 @@ func TestNothingIsWrittenOver(t *testing.T) {
 	write(t, filepath.Join(room.files, "d", "y"), 100)
 
 	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, filepath.Join(room.files, "d"))))(t)
-	received := assert.Must(room.client.Open(t.Context(), sent.Link, ""))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, "", ""))(t)
 
 	target := t.TempDir()
 	assert.OK(t, os.Mkdir(filepath.Join(target, "d"), 0o700))
@@ -480,7 +531,7 @@ func TestAServerCannotChangeWhatWasSent(t *testing.T) {
 
 		target := t.TempDir()
 
-		received, err := assert.Must(client.New(room.server.URL, &client.Options{Patience: time.Second}))(t).Open(t.Context(), sent.Link, "")
+		received, err := assert.Must(client.New(room.server.URL, &client.Options{Patience: time.Second}))(t).Open(t.Context(), sent.Link, "", "")
 		if err == nil {
 			err = received.Save(t.Context(), target, func(int64, int64) {})
 		}
@@ -502,11 +553,14 @@ func TestAListThatDoesNotFitTheFiles(t *testing.T) {
 	write(t, filepath.Join(room.files, name), 10*format.ChunkSize)
 
 	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, filepath.Join(room.files, name))))(t)
-	received := assert.Must(room.client.Open(t.Context(), sent.Link, ""))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, "", ""))(t)
 	target := t.TempDir()
 
 	received.Index.Files[0].Size *= 2
 	assert.Is(t, "more than was sent", received.Save(t.Context(), target, func(int64, int64) {}), format.ErrDamage)
+
+	received.Index.Files[0].Size = 1
+	assert.Is(t, "less than was sent", received.Save(t.Context(), target, func(int64, int64) {}), format.ErrDamage)
 
 	received.Index.Files[0].Size = 1 << 60
 	err := received.Save(t.Context(), target, func(int64, int64) {})
@@ -653,7 +707,7 @@ func TestStrangeAnswersAreNoSuccess(t *testing.T) {
 		_, err := quick.Send(t.Context(), room.sending(t, filepath.Join(room.files, name)))
 		assert.True(t, what+" is no success of sending", err != nil)
 
-		_, err = quick.Open(t.Context(), &format.Link{Server: room.server.URL, Kind: format.Transfer, ID: format.NewID()}, "")
+		_, err = quick.Open(t.Context(), &format.Link{Server: room.server.URL, Kind: format.Transfer, ID: format.NewID()}, "", "")
 		assert.True(t, what+" is no success of receiving", err != nil)
 	}
 }
@@ -676,6 +730,44 @@ func TestAProxyThatRefusesLargeBodies(t *testing.T) {
 		behind.ServeHTTP(writer, request)
 	})
 	room.answer.Store(&narrow)
+
+	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, filepath.Join(room.files, name))))(t)
+	same(t, room.get(t, sent.Link, ""), room.files)
+}
+
+// One that passes on what is complete, and waits a second for that. The line gives it 200 kB in that time.
+func TestAProxyThatDoesNotWaitForASlowLine(t *testing.T) {
+	t.Parallel()
+
+	const portion = 10 << 10
+
+	room := newPlace(t)
+	write(t, filepath.Join(room.files, name), 300<<10)
+
+	behind := api.New(&api.Options{Vault: room.vault, Longest: 24 * time.Hour, Now: time.Now, Log: slog.New(slog.DiscardHandler)})
+	impatient := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPatch {
+			behind.ServeHTTP(writer, request)
+
+			return
+		}
+
+		var body bytes.Buffer
+
+		for range 20 {
+			if _, err := io.CopyN(&body, request.Body, portion); errors.Is(err, io.EOF) {
+				request.Body = io.NopCloser(&body)
+				behind.ServeHTTP(writer, request)
+
+				return
+			}
+
+			time.Sleep(50 * time.Millisecond)
+		}
+
+		panic(http.ErrAbortHandler)
+	})
+	room.answer.Store(&impatient)
 
 	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, filepath.Join(room.files, name))))(t)
 	same(t, room.get(t, sent.Link, ""), room.files)
@@ -797,7 +889,7 @@ func TestSaysWhenThisMachineIsTheProblem(t *testing.T) {
 	assert.True(t, "no place to remember", err != nil && strings.Contains(err.Error(), "state"))
 
 	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, path)))(t)
-	received := assert.Must(room.client.Open(t.Context(), sent.Link, ""))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, "", ""))(t)
 	assert.True(t, "no place for files", received.Save(t.Context(), path, func(int64, int64) {}) != nil)
 	assert.True(t, "no place for files", received.Save(t.Context(), filepath.Join(path, "x"), func(int64, int64) {}) != nil)
 }
@@ -810,7 +902,7 @@ func TestADownloadThatWasCutWhileItNamedItsFiles(t *testing.T) {
 	write(t, filepath.Join(room.files, "d", "y"), 100)
 
 	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, filepath.Join(room.files, "d"))))(t)
-	received := assert.Must(room.client.Open(t.Context(), sent.Link, ""))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, "", ""))(t)
 	target := t.TempDir()
 
 	// The first name cannot be given, so everything is there without a name.

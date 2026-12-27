@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -108,15 +109,29 @@ func (a *API) deleteRequest(writer http.ResponseWriter, request *http.Request, k
 	return nil
 }
 
+// sending returns a request to somebody who may send to it. It takes nothing any more when its key was taken away.
+func (a *API) sending(request *http.Request, name string) (vault.Request, vault.Room, error) {
+	found, room, err := a.options.Vault.ForSending(name, bearer(request))
+	if err != nil {
+		return vault.Request{}, vault.Room{}, err //nolint:wrapcheck // it is turned into an answer
+	}
+
+	if _, err = a.options.Vault.Keys.ByID(found.Owner); errors.Is(err, vault.ErrDenied) {
+		err = vault.ErrClosed
+	}
+
+	return found, room, err
+}
+
 func (a *API) invitation(writer http.ResponseWriter, request *http.Request) error {
 	name, err := id(request, "id")
 	if err != nil {
 		return err
 	}
 
-	found, room, err := a.options.Vault.ForSending(name, bearer(request))
+	found, room, err := a.sending(request, name)
 	if err != nil {
-		return err //nolint:wrapcheck // it is turned into an answer
+		return err
 	}
 
 	a.reply(writer, http.StatusOK, &Invitation{Card: found.Card, Expires: found.Expires, Bytes: max(room.Bytes, 0), Transfers: max(room.Transfers, 0)})
@@ -135,9 +150,9 @@ func (a *API) createForRequest(writer http.ResponseWriter, request *http.Request
 		return err
 	}
 
-	found, _, err := a.options.Vault.ForSending(name, bearer(request))
+	found, _, err := a.sending(request, name)
 	if err != nil {
-		return err //nolint:wrapcheck // it is turned into an answer
+		return err
 	}
 
 	leave, err := place(a.others, name, request)
@@ -151,7 +166,7 @@ func (a *API) createForRequest(writer http.ResponseWriter, request *http.Request
 		return err
 	}
 
-	if wanted.AccessHash != "" || wanted.Keep != 0 || wanted.Downloads != 0 {
+	if wanted.LinkHash != "" || wanted.AccessHash != "" || wanted.Keep != 0 || wanted.Downloads != 0 {
 		return invalid("the request decides who reads this and for how long")
 	}
 

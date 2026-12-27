@@ -13,12 +13,12 @@ test('a quick connection sends more at a time, a slow one less', () => {
   pace.sent(100, 100);
   pace.sent(pace.body, 3000);
   expect(pace.body).toBe(4 * megabyte);
-  for (const body of [2, 1, 0.5, 0.5]) {
+  for (const body of [2, 1, 1 / 2, 1 / 4, 1 / 8, 1 / 16, 1 / 16]) {
     pace.sent(pace.body, 6000);
     expect(pace.body).toBe(body * megabyte);
   }
   pace.sent(100, 100);
-  expect(pace.body).toBe(megabyte / 2);
+  expect(pace.body).toBe(megabyte / 16);
 });
 
 test('never sends more again than a proxy took', () => {
@@ -27,6 +27,8 @@ test('never sends more again than a proxy took', () => {
   expect(pace.tooLarge()).toBe(true);
   pace.sent(pace.body, 100);
   expect(pace.body).toBe(megabyte);
-  expect(pace.tooLarge()).toBe(true);
+  for (let times = 0; times < 4; times += 1) {
+    expect(pace.tooLarge()).toBe(true);
+  }
   expect(pace.tooLarge()).toBe(false);
 });

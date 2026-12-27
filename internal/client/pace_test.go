@@ -25,20 +25,27 @@ func TestAQuickConnectionSendsMoreAtATimeAndASlowOneLess(t *testing.T) {
 		{6 * time.Second, 2 * megabyte},
 		{6 * time.Second, megabyte},
 		{6 * time.Second, megabyte / 2},
-		{6 * time.Second, megabyte / 2},
+		{6 * time.Second, megabyte / 4},
+		{6 * time.Second, megabyte / 8},
+		{6 * time.Second, megabyte / 16},
+		{6 * time.Second, megabyte / 16},
 	} {
 		at.sent(at.body, step.took)
 		assert.Equal(t, "after "+step.took.String(), at.body, step.want)
 	}
 
 	at.sent(100, time.Millisecond)
-	assert.Equal(t, "a small rest says nothing", at.body, megabyte/2)
+	assert.Equal(t, "a small rest says nothing", at.body, megabyte/16)
 
 	at = newPace(4 * megabyte)
 	at.sent(at.body, time.Millisecond)
 	assert.True(t, "there is something smaller", at.tooLarge())
 	at.sent(at.body, time.Millisecond)
 	assert.Equal(t, "never more again than a proxy took", at.body, megabyte)
-	assert.True(t, "there is something smaller", at.tooLarge())
+
+	for range 4 {
+		assert.True(t, "there is something smaller", at.tooLarge())
+	}
+
 	assert.True(t, "there is nothing smaller", !at.tooLarge())
 }

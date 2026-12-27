@@ -32,6 +32,8 @@ type Sessions struct {
 
 	mutex sync.Mutex
 	open  map[string]Session
+	// behind is set when the disk does not have all of it.
+	behind bool
 }
 
 func openSessions(path string, now func() time.Time) (*Sessions, error) {
@@ -48,14 +50,14 @@ func (s *Session) over(now time.Time) bool {
 	return now.Sub(s.Created) >= SessionLife || now.Sub(s.Seen) >= SessionIdle
 }
 
-// Begin remembers a session.
+// Begin remembers a session. It counts even when there is an error, which says that the disk does not have it.
 func (s *Sessions) Begin(token, key string) error {
 	now := s.now().UTC()
 
 	return s.change(func(open map[string]Session) { open[Hash(token)] = Session{Key: key, Created: now, Seen: now} })
 }
 
-// End forgets a session.
+// End forgets a session, as Begin remembers one.
 func (s *Sessions) End(token string) error {
 	return s.change(func(open map[string]Session) { delete(open, Hash(token)) })
 }
@@ -71,11 +73,15 @@ func (s *Sessions) apply(with func(map[string]Session)) error {
 	next := maps.Clone(s.open)
 	with(next)
 
+	// Whoever wants to make room on a full disk has to sign in first. So what cannot be written only counts until a
+	// restart, and the next sweep tries again.
+	s.open, s.behind = next, true
+
 	if err := disk.WriteJSON(s.path, next); err != nil {
 		return err //nolint:wrapcheck // it names the file
 	}
 
-	s.open = next
+	s.behind = false
 
 	return nil
 }
@@ -98,7 +104,12 @@ func (s *Sessions) Find(token string) (string, error) {
 
 	session.Seen = now
 
-	return session.Key, s.apply(func(open map[string]Session) { open[hash] = session })
+	if s.apply(func(open map[string]Session) { open[hash] = session }) != nil {
+		// It counts all the same. The sweep says what is wrong with the disk.
+		return session.Key, nil
+	}
+
+	return session.Key, nil
 }
 
 func (s *Sessions) sweep() error {
@@ -111,7 +122,7 @@ func (s *Sessions) sweep() error {
 	left := maps.Clone(s.open)
 	maps.DeleteFunc(left, old)
 
-	if len(left) == len(s.open) {
+	if len(left) == len(s.open) && !s.behind {
 		return nil
 	}
 

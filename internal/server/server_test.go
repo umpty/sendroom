@@ -71,14 +71,15 @@ func parse(change map[string]string) (*server.Settings, error) {
 func TestSettings(t *testing.T) {
 	t.Parallel()
 
-	settings := assert.Must(parse(map[string]string{data: "x", "max-expiry": "12h", "max-storage": "2T", minFree: "0"}))(t)
-	assert.Equal(t, "settings", *settings, server.Settings{Listen: "127.0.0.1:8080", Data: "x", Longest: 12 * time.Hour, MaxStorage: 2 << 40})
+	settings := assert.Must(parse(map[string]string{data: "x", "max-expiry": "12h", "max-storage": "2T", minFree: "0", "key-share": "80%"}))(t)
+	assert.Equal(t, "settings", *settings, server.Settings{Listen: "127.0.0.1:8080", Data: "x", Longest: 12 * time.Hour, MaxStorage: 2 << 40, KeyShare: 80})
 
 	for option, texts := range map[string][]string{
 		listen:        {"", "8080", "x:y", "x:0:1", ":70000"},
 		"max-expiry":  {"", "x", "0d", "xd", "9999d", "1s", "-5h", "99999h"},
 		"max-storage": {"", "x", "-1", "5X", "1GG", "99999999T"},
 		minFree:       {"G"},
+		"key-share":   {"", "0", "101", "x"},
 	} {
 		for _, text := range texts {
 			_, err := parse(map[string]string{option: text})

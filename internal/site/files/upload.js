@@ -3,7 +3,7 @@ import { a as sealIndex, f as Encrypter, l as padded, o as seconds, p as identit
 import { a as newId, n as enter, o as newSecret, r as hash, t as encode } from "./encoding.js";
 // src/pace.ts
 var firstBody = 1048576;
-var smallestBody = 524288;
+var smallestBody = 65536;
 var shortTime = 2e3;
 var longTime = 5e3;
 var Pace = class {
@@ -156,7 +156,7 @@ async function place(sending, pace, start, piece) {
 function isTooLarge(error) {
 	return error instanceof Refusal && error.status === 413 && error.kind === "strange";
 }
-async function announce(target, id, sizes, access) {
+async function announce(target, id, sizes, room) {
 	const own = target.kind === "link";
 	await bytes({
 		method: "PUT",
@@ -164,7 +164,8 @@ async function announce(target, id, sizes, access) {
 		...!own && { proof: target.proof },
 		json: own ? {
 			...sizes,
-			access_hash: hash(access),
+			link_hash: hash(room.link),
+			access_hash: hash(room.access),
 			keep: target.keep,
 			downloads: target.downloads
 		} : sizes
@@ -200,7 +201,7 @@ async function upload({ items, target }, progress, persistence = {}) {
 		size,
 		index_size: list.length,
 		upload_hash: hash(proof)
-	}, room.access);
+	}, room);
 	const take = pieces(list, sealed);
 	const pace = new Pace(pieceBytes);
 	let state;

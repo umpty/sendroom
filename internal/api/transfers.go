@@ -57,13 +57,15 @@ func (a *API) createTransfer(writer http.ResponseWriter, request *http.Request, 
 	}
 
 	switch {
-	case !validHash(wanted.AccessHash):
-		return invalid("access_hash is not a SHA-256")
+	case !validHash(wanted.LinkHash) || !validHash(wanted.AccessHash):
+		return invalid("link_hash and access_hash are two SHA-256")
+	case wanted.LinkHash == wanted.AccessHash:
+		return invalid("link_hash and access_hash are the same")
 	case wanted.Downloads < 0 || wanted.Downloads > mostDownloads:
 		return invalid("downloads is 0 to " + strconv.Itoa(mostDownloads))
 	}
 
-	return a.create(writer, &wanted, &vault.Transfer{ID: name, Owner: key.ID, Access: wanted.AccessHash, Keep: keep, Limit: wanted.Downloads})
+	return a.create(writer, &wanted, &vault.Transfer{ID: name, Owner: key.ID, Link: wanted.LinkHash, Access: wanted.AccessHash, Keep: keep, Limit: wanted.Downloads})
 }
 
 // keep reads for how long something is kept.
@@ -194,8 +196,8 @@ func (a *API) reading(request *http.Request) (vault.Transfer, error) {
 		return vault.Transfer{}, err
 	}
 
-	return guess(a, request, name, func() (vault.Transfer, error) {
-		return a.options.Vault.ForReading(name, bearer(request))
+	return guess(a, request, name, func(proof string) (vault.Transfer, error) {
+		return a.options.Vault.ForReading(name, proof)
 	})
 }
 
@@ -205,7 +207,9 @@ func (a *API) index(writer http.ResponseWriter, request *http.Request) error {
 		return err
 	}
 
-	content, err := a.options.Vault.List(transfer.ID, bearer(request))
+	proof, _ := shown(request)
+
+	content, err := a.options.Vault.List(transfer.ID, proof)
 	if err != nil {
 		return err //nolint:wrapcheck // it is turned into an answer
 	}
@@ -224,8 +228,8 @@ func (a *API) startDownload(writer http.ResponseWriter, request *http.Request) e
 		return invalid("the ticket is not a SHA-256")
 	}
 
-	transfer, err := guess(a, request, name, func() (vault.Transfer, error) {
-		return a.options.Vault.Start(name, bearer(request), hash)
+	transfer, err := guess(a, request, name, func(proof string) (vault.Transfer, error) {
+		return a.options.Vault.Start(name, proof, hash)
 	})
 	if err != nil {
 		return err

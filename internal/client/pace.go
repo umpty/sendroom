@@ -4,7 +4,7 @@ import "time"
 
 const (
 	firstBody    = 1 << 20
-	smallestBody = 512 << 10
+	smallestBody = 64 << 10
 	shortTime    = 2 * time.Second
 	longTime     = 5 * time.Second
 )

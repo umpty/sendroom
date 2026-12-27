@@ -110,6 +110,25 @@ func (s storm) rage(t *testing.T, dial func() (net.Conn, error)) (stop func() in
 	}
 }
 
+// signIn does what the page does.
+func (w *world) signIn(client *http.Client, secret string) (status int, err error) {
+	w.t.Helper()
+
+	request, err := http.NewRequestWithContext(w.t.Context(), http.MethodPost, w.address+"/api/v1/session", strings.NewReader(`{"key":"`+secret+`"}`))
+	check(w.t, err)
+
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", w.address)
+	request.Header.Set("Sec-Fetch-Site", "same-origin")
+
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, err //nolint:wrapcheck // the caller only shows it
+	}
+
+	return response.StatusCode, response.Body.Close() //nolint:wrapcheck // see above
+}
+
 // ordinary is what somebody with a key and somebody with a link do, and it has to work as if they were alone.
 func ordinary(t *testing.T, room *world, client *http.Client, secret string) {
 	t.Helper()
@@ -119,24 +138,10 @@ func ordinary(t *testing.T, room *world, client *http.Client, secret string) {
 	for number := range 20 {
 		began := time.Now()
 
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, room.address+"/api/v1/session", strings.NewReader(`{"key":"`+secret+`"}`))
-		check(t, err)
-
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Origin", room.address)
-		request.Header.Set("Sec-Fetch-Site", "same-origin")
-
-		response, err := client.Do(request)
-		if err != nil {
-			t.Errorf("sign in %d: %v", number, err)
+		if status, err := room.signIn(client, secret); status != http.StatusOK {
+			t.Errorf("sign in %d: %d %v", number, status, err)
 
 			continue
-		}
-
-		check(t, response.Body.Close())
-
-		if response.StatusCode != http.StatusOK {
-			t.Errorf("sign in %d: %s", number, response.Status)
 		}
 
 		longest = max(longest, time.Since(began))

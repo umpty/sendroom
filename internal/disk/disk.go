@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 )
 
@@ -15,6 +16,7 @@ const (
 	Private = 0o600
 	// PrivateRoom is for directories that only their owner can enter.
 	PrivateRoom = 0o700
+	unfinished  = ".new-"
 )
 
 // ErrLocked says that another program has the lock.
@@ -49,11 +51,14 @@ func WriteJSON(path string, value any) error {
 	return WriteFile(path, content)
 }
 
+// Unfinished tells whether a name is that of a file whose writing was cut short.
+func Unfinished(name string) bool { return strings.HasPrefix(name, unfinished) }
+
 // WriteFile replaces a file in one step. When it returns, the disk has it.
 func WriteFile(path string, content []byte) error {
 	directory := filepath.Dir(path)
 
-	file, err := os.CreateTemp(directory, ".new-")
+	file, err := os.CreateTemp(directory, unfinished)
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}

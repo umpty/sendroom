@@ -36,8 +36,9 @@ type Account struct {
 type NewTransfer struct {
 	Size      int64 `json:"size"`
 	IndexSize int64 `json:"index_size"`
-	// UploadHash and AccessHash are SHA-256 in hexadecimal letters.
+	// The hashes are SHA-256 in hexadecimal letters.
 	UploadHash string `json:"upload_hash"`
+	LinkHash   string `json:"link_hash,omitempty"`
 	AccessHash string `json:"access_hash,omitempty"`
 	// Keep is how many seconds it stays after it is complete.
 	Keep int64 `json:"keep,omitempty"`
