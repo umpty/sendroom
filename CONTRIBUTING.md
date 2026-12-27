@@ -30,7 +30,7 @@ An update of a package for the pages also needs `make -C web build` and a commit
 
 ## Deviations
 
-- `ci.yml`, `release.yml` and `.github/dependabot.yml` are not managed, because they also check and update the pages.
+- `ci.yml`, `release.yml` and `.github/dependabot.yml` are not managed, because they also check and update the pages. `web.yml` is a copy of the shared one that does not publish them as a site.
 - `.github/shipped.sh` is not managed, because `NOTICES` also has the licenses of what is in the pages.
 - The scripts of the pages are not minified, so that everybody can read what runs in his browser. The limit on their size, `BUDGET`, is 180 KB for all pages together for that reason. More than half of it is the encryption, twice, because a service worker has to be one file.
 - In `web/`, the coverage leaves out `src/pages`, the workers, `sender.ts`, `received.ts` and `ways.ts`: they only connect the page and the browser to the rest. The tests in three browsers in `test/e2e` run them against the real program.

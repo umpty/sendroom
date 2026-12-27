@@ -27,9 +27,7 @@ jobs:
   web:
     if: ${{ !cancelled() }}
     needs: repo
-    uses: umpty/.github/.github/workflows/web.yml@main
-    with:
-      directory: web
+    uses: ./.github/workflows/web.yml
   gate:
     if: ${{ always() }}
     needs: [repo, check, web]
