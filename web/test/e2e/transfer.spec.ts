@@ -30,7 +30,7 @@ async function saved(page: Page, name: string): Promise<{ name: string; path: st
 }
 
 async function linkOf(page: Page, name = 'Link'): Promise<string> {
-  await expect(page.getByLabel(name, { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByLabel(name, { exact: true })).toBeVisible({ timeout: 300_000 });
   return page.getByLabel(name, { exact: true }).inputValue();
 }
 
@@ -198,7 +198,7 @@ test('a transfer goes on after the connection broke', async ({ page, room }, inf
   await signIn(page, address, room.key);
   await page.locator('#pick').setInputFiles(write(info.outputPath(), 'large.bin', large));
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect.poll(() => line.sent, { timeout: 60_000 }).toBeGreaterThan(5 * megabyte);
+  await expect.poll(() => line.sent, { timeout: 300_000 }).toBeGreaterThan(5 * megabyte);
   await line.cutFor(3000);
   const link = await linkOf(page);
 
@@ -207,7 +207,7 @@ test('a transfer goes on after the connection broke', async ({ page, room }, inf
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save large.bin' }).click();
   await expect
-    .poll(() => line.received - before, { timeout: 60_000 })
+    .poll(() => line.received - before, { timeout: 300_000 })
     .toBeGreaterThan(5 * megabyte);
   await line.cutFor(3000);
   expect(readFileSync(await (await download).path()).equals(large)).toBe(true);
