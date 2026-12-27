@@ -108,8 +108,6 @@ func nginx(t *testing.T, room *world) string {
 	server := "server {\nlisten 8443 ssl;\nserver_name localhost;\nssl_certificate " + certificate + ";\nssl_certificate_key " + secret + ";\n" + lines + "}\n"
 	content := strings.Replace(string(installed), "include /etc/nginx/conf.d/*.conf;", server, 1)
 	content = regexp.MustCompile(`(?m)^(user|pid|error_log) .*$|access_log .*;`).ReplaceAllString(content, "")
-	// A small server has one processor.
-	content = regexp.MustCompile(`worker_processes .*;`).ReplaceAllString(content, "worker_processes 1;")
 
 	content = regexp.MustCompile(`worker_connections +\d+;`).ReplaceAllString(content, line(t, "worker_connections"))
 
