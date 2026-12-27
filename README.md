@@ -4,8 +4,6 @@
 
 Self hosted sending and receiving of large files, encrypted before they leave the sender, with uploads and downloads that resume.
 
-Not released yet.
-
 ## Install and update
 
 The server as a container, with this `compose.yaml`:
