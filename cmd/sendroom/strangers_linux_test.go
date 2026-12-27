@@ -1,9 +1,12 @@
 package main_test
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -146,6 +149,47 @@ func ordinary(t *testing.T, room *world, client *http.Client, secret string) {
 	room.must(sent, get, output, target)
 	room.same(source, filepath.Join(target, "film.bin"))
 	t.Logf("longest sign in %v, 50 MB there and back %v", longest.Round(time.Millisecond), time.Since(began).Round(time.Millisecond))
+}
+
+// open counts what the server holds: files and connections.
+func (w *world) open() int {
+	w.t.Helper()
+
+	held, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", w.server.Process.Pid))
+	check(w.t, err)
+
+	return len(held)
+}
+
+func TestLetsGoOfWhoeverLeft(t *testing.T) {
+	t.Parallel()
+
+	room := newWorld(t)
+	room.login()
+
+	path := room.file("large.bin", 100*megabyte)
+	link := []string{"SENDROOM_LINK=" + strings.TrimSpace(room.must("", send, path))}
+
+	wait(t, "the first ones to leave", func() bool { return room.open() < 12 })
+
+	before := room.open()
+
+	for range 10 {
+		for _, command := range []*exec.Cmd{
+			room.command([]string{"XDG_STATE_HOME=" + t.TempDir()}, send, path),
+			room.command(link, get, output, t.TempDir()),
+		} {
+			check(t, command.Start())
+			time.Sleep(60 * time.Millisecond)
+			check(t, command.Process.Kill())
+
+			if command.Wait() == nil {
+				t.Log("one was done already")
+			}
+		}
+	}
+
+	wait(t, "everybody else to leave", func() bool { return room.open() <= before })
 }
 
 func TestStrangersDoNotStopTheOthers(t *testing.T) {
