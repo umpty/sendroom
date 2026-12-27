@@ -160,8 +160,16 @@ export const test = base.extend<Fixtures, { room: Room }>({
   },
 });
 
+/** Opens an address, again when nothing happens: WebKit on Linux gets the answer and sometimes does nothing with it. */
+export async function visit(page: Page, address: string): Promise<void> {
+  await expect(async () => {
+    await page.goto('about:blank');
+    await page.goto(address, { timeout: 60_000 });
+  }).toPass();
+}
+
 export async function signIn(page: Page, address: string, key: string): Promise<void> {
-  await page.goto(address);
+  await visit(page, address);
   await page.getByLabel('Key').fill(key);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: 'Choose files' })).toBeVisible();

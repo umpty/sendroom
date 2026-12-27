@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect, expectGood, Line, signIn, test, watch } from './site.ts';
+import { expect, expectGood, Line, signIn, test, visit, watch } from './site.ts';
 
 const megabyte = 1024 * 1024;
 
@@ -63,7 +63,7 @@ test('files go from page to page and to the program', async ({ signed, room, bro
 
   const page = await browser.newPage();
   const problems = watch(page);
-  await page.goto(link);
+  await visit(page, link);
   await expect(page.getByText('3 files, 21.0 MB')).toBeVisible();
   await expect(page.getByText(/3 downloads left$/)).toBeVisible();
   await expectGood(page);
@@ -114,7 +114,7 @@ test('what the program sent opens in a page', async ({ page, room }, info) => {
   })
     .toString()
     .trim();
-  await page.goto(link);
+  await visit(page, link);
   const { path } = await saved(page, 'Save tree/a/b.txt');
   expect(readFileSync(path).toString()).toBe('one');
 });
@@ -127,7 +127,7 @@ test('a password is needed', async ({ signed, browser }, info) => {
   await expect(signed.getByText(/with password$/)).toBeVisible();
 
   const page = await browser.newPage();
-  await page.goto(link);
+  await visit(page, link);
   await expectGood(page);
   await page.getByLabel('Password').fill('correct hose');
   await page.keyboard.press('Enter');
@@ -186,7 +186,7 @@ test('what was sent can be deleted', async ({ signed, browser }, info) => {
   await confirm(first.getByRole('button'));
   await expect(signed.getByRole('listitem')).toHaveCount(before - 1);
   const page = await browser.newPage();
-  await page.goto(link);
+  await visit(page, link);
   await expect(page.getByRole('alert')).toHaveText('Nothing is here any more');
   await page.close();
 });
@@ -202,7 +202,7 @@ test('a transfer goes on after the connection broke', async ({ page, room }, inf
   await line.cutFor(3000);
   const link = await linkOf(page);
 
-  await page.goto(link);
+  await visit(page, link);
   const before = line.received;
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save large.bin' }).click();

@@ -1,4 +1,4 @@
-import { expect, expectGood, test } from './site.ts';
+import { expect, expectGood, test, visit } from './site.ts';
 
 test('signing in and out', async ({ page, room }) => {
   await page.goto('/sent');
@@ -25,8 +25,7 @@ test('a link that is damaged, over or for nothing', async ({ page }) => {
     [`/r/${id}#k${'a'.repeat(52)}`, 'Nothing is here any more'],
     [`/i/${id}#k${'a'.repeat(52)}`, 'Nothing is here any more'],
   ] as const) {
-    await page.goto('about:blank');
-    await page.goto(path);
+    await visit(page, path);
     await expect(page.getByRole('alert').filter({ hasText: text })).toBeVisible();
     await expectGood(page);
   }
