@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -124,11 +126,11 @@ func ask(t *testing.T, address string, header map[string]string) (status int, an
 	return response.StatusCode, response.Header
 }
 
-func TestRunsUntilItIsTold(t *testing.T) {
-	t.Parallel()
+// start runs a server until stop is called, which returns how it ended.
+func start(t *testing.T, log *record) (address string, stop func() error) {
+	t.Helper()
 
-	log := &record{}
-	ctx, stop := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
 	settings := assert.Must(parse(map[string]string{listen: "127.0.0.1:0", data: t.TempDir(), minFree: "0"}))(t)
 	ended := make(chan error, 1)
 
@@ -139,7 +141,41 @@ func TestRunsUntilItIsTold(t *testing.T) {
 		match = regexp.MustCompile(`"address":"([^"]+)"`).FindStringSubmatch(log.String())
 	}
 
-	address := "http://" + match[1]
+	return match[1], func() error {
+		cancel()
+
+		return <-ended
+	}
+}
+
+func TestNobodyIsWaitedForLong(t *testing.T) {
+	t.Parallel()
+
+	address, stop := start(t, &record{})
+	began := time.Now()
+
+	for what, text := range map[string]string{
+		"a head": "GET / HTTP/1.1\r\nHost: x",
+		"a body": "POST /api/v1/session HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\n{",
+	} {
+		conn := assert.Must((&net.Dialer{}).DialContext(t.Context(), "tcp", address))(t)
+		assert.Must(io.WriteString(conn, text))(t)
+		assert.OK(t, conn.SetReadDeadline(time.Now().Add(patience)))
+
+		_, err := io.ReadAll(conn)
+		assert.True(t, "it ends "+what, err == nil && time.Since(began) < patience)
+		assert.OK(t, conn.Close())
+	}
+
+	assert.OK(t, stop())
+}
+
+func TestRunsUntilItIsTold(t *testing.T) {
+	t.Parallel()
+
+	log := &record{}
+	host, stop := start(t, log)
+	address := "http://" + host
 	status, header := ask(t, address+"/readyz", nil)
 	assert.Equal(t, "ready", status, http.StatusOK)
 	assert.Equal(t, "without HTTPS", header.Get("Strict-Transport-Security"), "")
@@ -149,8 +185,7 @@ func TestRunsUntilItIsTold(t *testing.T) {
 	_, header = ask(t, address+"/healthz", map[string]string{"X-Forwarded-Proto": "https"})
 	assert.Contains(t, header.Get("Strict-Transport-Security"), "max-age=")
 
-	stop()
-	assert.OK(t, <-ended)
+	assert.OK(t, stop())
 
 	for line := range strings.Lines(log.String()) {
 		assert.True(t, "the log is JSON", json.Valid([]byte(line)))
