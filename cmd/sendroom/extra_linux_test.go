@@ -319,8 +319,8 @@ func budget[T int | time.Duration](t *testing.T, what string, got, allowed T) {
 	t.Helper()
 	t.Logf("%s: %v, budget %v", what, got, allowed)
 
-	if got > allowed {
-		t.Errorf("%s is over the budget", what)
+	if got > allowed || got <= 0 {
+		t.Errorf("%s is over the budget, or was not measured", what)
 	}
 }
 
@@ -329,9 +329,17 @@ func peak(t *testing.T, process int) int {
 	t.Helper()
 
 	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", process))
-	check(t, err)
+	if err != nil {
+		t.Logf("memory: %v", err)
+	}
 
-	size, err := strconv.Atoi(regexp.MustCompile(`VmHWM:\s+(\d+) kB`).FindStringSubmatch(string(status))[1])
+	found := regexp.MustCompile(`VmHWM:\s+(\d+) kB`).FindStringSubmatch(string(status))
+	if found == nil {
+		// It has just ended.
+		return 0
+	}
+
+	size, err := strconv.Atoi(found[1])
 	check(t, err)
 
 	return size >> 10
@@ -341,19 +349,50 @@ func peak(t *testing.T, process int) int {
 func (w *world) timed(environment []string, arguments ...string) (out string, took time.Duration, memory int) {
 	w.t.Helper()
 
+	var stdout strings.Builder
+
 	command := w.command(environment, arguments...)
-	command.Stderr = os.Stderr
+	command.Stdout, command.Stderr = &stdout, os.Stderr
 	began := time.Now()
 
-	text, err := command.Output()
-	check(w.t, err)
+	check(w.t, command.Start())
 
-	usage, ok := command.ProcessState.SysUsage().(*syscall.Rusage)
-	if !ok {
-		w.t.Fatal("the system does not say how much memory was used")
+	done := make(chan error)
+	go func() { done <- command.Wait() }()
+
+	for {
+		select {
+		case err := <-done:
+			check(w.t, err)
+
+			return stdout.String(), time.Since(began), memory
+		case <-time.After(50 * time.Millisecond):
+			memory = max(memory, peak(w.t, command.Process.Pid))
+		}
+	}
+}
+
+// flushed is how long the disk itself takes for as much, in the same portions.
+func flushed(t *testing.T, megabytes int) time.Duration {
+	t.Helper()
+
+	file, err := os.Create(filepath.Join(t.TempDir(), "flushed"))
+	check(t, err)
+
+	portion := make([]byte, 16*megabyte)
+	began := time.Now()
+
+	for range megabytes / 16 {
+		_, err := file.Write(portion)
+		check(t, err)
+		check(t, file.Sync())
 	}
 
-	return string(text), time.Since(began), int(usage.Maxrss >> 10)
+	took := time.Since(began)
+
+	check(t, file.Close())
+
+	return took
 }
 
 func TestMeetsItsBudgets(t *testing.T) { //nolint:paralleltest // it measures time
@@ -377,6 +416,8 @@ func TestMeetsItsBudgets(t *testing.T) { //nolint:paralleltest // it measures ti
 	}
 
 	check(t, file.Close())
+
+	t.Logf("writing 2 GB and nothing else: %.0f MB a second", gigabytes<<10/flushed(t, gigabytes<<10).Seconds())
 
 	link, took, memory := room.timed(nil, send, path)
 	t.Logf("sending 2 GB: %.0f MB a second", gigabytes<<10/took.Seconds())

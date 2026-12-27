@@ -1,7 +1,9 @@
 package client_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -10,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -488,6 +492,64 @@ func TestAServerCannotChangeWhatWasSent(t *testing.T) {
 			assert.Is(t, what, err, format.ErrDamage)
 			assert.Equal(t, what+": nothing stays", len(assert.Must(os.ReadDir(target))(t)), 0)
 		}
+	}
+}
+
+func TestAListThatDoesNotFitTheFiles(t *testing.T) {
+	t.Parallel()
+
+	room := newPlace(t)
+	write(t, filepath.Join(room.files, name), 10*format.ChunkSize)
+
+	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, filepath.Join(room.files, name))))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, ""))(t)
+	target := t.TempDir()
+
+	received.Index.Files[0].Size *= 2
+	assert.Is(t, "more than was sent", received.Save(t.Context(), target, func(int64, int64) {}), format.ErrDamage)
+
+	received.Index.Files[0].Size = 1 << 60
+	err := received.Save(t.Context(), target, func(int64, int64) {})
+	assert.True(t, "more than there is room for", err != nil && strings.Contains(err.Error(), "no room"))
+	assert.Equal(t, "nothing stays", len(assert.Must(os.ReadDir(target))(t)), 0)
+}
+
+func TestAnAnswerAboutAnotherTransferIsNoSuccess(t *testing.T) {
+	t.Parallel()
+
+	room := newPlace(t)
+	write(t, filepath.Join(room.files, name), 10)
+
+	behind := assert.Must(url.Parse(room.server.URL))(t)
+
+	for what, change := range map[string]func(*api.Transfer){
+		"another name": func(answer *api.Transfer) { answer.ID = format.NewID() },
+		"another size": func(answer *api.Transfer) { answer.Size++; answer.Received++ },
+	} {
+		front := httptest.NewServer(&httputil.ReverseProxy{
+			Rewrite: func(request *httputil.ProxyRequest) { request.SetURL(behind) },
+			ModifyResponse: func(response *http.Response) error {
+				if response.Request.Method != http.MethodPatch {
+					return nil
+				}
+
+				var transfer api.Transfer
+				assert.OK(t, json.NewDecoder(response.Body).Decode(&transfer))
+				change(&transfer)
+
+				content := assert.Must(json.Marshal(transfer))(t)
+				response.Body = io.NopCloser(bytes.NewReader(content))
+				response.ContentLength = int64(len(content))
+				response.Header.Del("Content-Length")
+
+				return nil
+			},
+		})
+
+		quick := assert.Must(client.New(front.URL, &client.Options{Patience: time.Second}))(t)
+		_, err := quick.Send(t.Context(), room.sending(t, filepath.Join(room.files, name)))
+		assert.True(t, what, err != nil && strings.Contains(err.Error(), "no answer of a sendroom server"))
+		front.Close()
 	}
 }
 

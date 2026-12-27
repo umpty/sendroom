@@ -98,12 +98,12 @@ func (s storm) rage(t *testing.T, dial func() (net.Conn, error)) (stop func() in
 	})
 
 	return func() int {
-		rate := int(float64(opened) / time.Since(began).Seconds())
+		took := time.Since(began).Seconds()
 
 		close(done)
 		work.Wait()
 
-		return rate
+		return int(float64(opened) / took)
 	}
 }
 

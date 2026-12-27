@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/umpty/sendroom/internal/api"
 	"github.com/umpty/sendroom/internal/format"
@@ -234,29 +235,33 @@ func (c *Client) pushAll(ctx context.Context, wanted *Sending, from *upload, fil
 		return nil, err
 	}
 
-	offset := int64(len(from.index) + len(from.seals.Header()))
-	chunks := format.Chunks(from.padded())
-	plain := make([]byte, pieceBytes)
+	// One piece is made while another one is on its way.
+	work, ctx := errgroup.WithContext(ctx)
+	ready, free := make(chan piece, 1), make(chan []byte, 2) //nolint:mnd // one for each side
 
-	for first := int64(0); first < chunks; first += pieceChunks {
-		length, err := io.ReadFull(files, plain)
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-			return nil, err //nolint:wrapcheck // it names the file
-		}
+	for range cap(free) {
+		free <- make([]byte, 0, pieceChunks*format.SealedChunk)
+	}
 
-		// Before a byte leaves, it is written down what it was. After a restart the same number never seals another text.
-		if problem := from.vouch(int(first/pieceChunks), sha256.Sum256(plain[:length])); problem != nil {
-			return nil, problem
-		}
+	work.Go(func() error {
+		defer close(ready)
 
-		size := from.seals.Size(int64(length)) - int64(len(from.seals.Header()))
-		if offset+size > place.state.Received {
-			if err := place.send(ctx, offset, from.seal(first, chunks, plain[:length])); err != nil {
-				return nil, err
+		return from.make(ctx, files, transfer.Received, ready, free)
+	})
+	work.Go(func() error {
+		for one := range ready {
+			if err := place.send(ctx, one.offset, one.sealed); err != nil {
+				return err
 			}
+
+			free <- one.sealed
 		}
 
-		offset += size
+		return nil
+	})
+
+	if err := work.Wait(); err != nil {
+		return nil, err //nolint:wrapcheck // it is an error of this package
 	}
 
 	if !place.state.Complete() {
@@ -266,10 +271,47 @@ func (c *Client) pushAll(ctx context.Context, wanted *Sending, from *upload, fil
 	return &place.state, nil
 }
 
-// seal seals a piece, which starts with a certain chunk.
-func (u *upload) seal(first, chunks int64, plain []byte) []byte {
-	sealed := make([]byte, 0, pieceChunks*format.SealedChunk)
+// piece is a part of the sealed bytes, and where it belongs.
+type piece struct {
+	offset int64
+	sealed []byte
+}
 
+// make reads the files and seals them, but for the pieces that the server has already.
+func (u *upload) make(ctx context.Context, files io.Reader, received int64, ready chan<- piece, free <-chan []byte) error {
+	offset := int64(len(u.index) + len(u.seals.Header()))
+	chunks := format.Chunks(u.padded())
+	plain := make([]byte, pieceBytes)
+
+	for first := int64(0); first < chunks; first += pieceChunks {
+		length, err := io.ReadFull(files, plain)
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			return err //nolint:wrapcheck // it names the file
+		}
+
+		// Before a byte leaves, it is written down what it was. After a restart the same number never seals another text.
+		if problem := u.vouch(int(first/pieceChunks), sha256.Sum256(plain[:length])); problem != nil {
+			return problem
+		}
+
+		size := u.seals.Size(int64(length)) - int64(len(u.seals.Header()))
+		if offset+size > received {
+			select {
+			case into := <-free:
+				ready <- piece{offset, u.seal(into[:0], first, chunks, plain[:length])}
+			case <-ctx.Done():
+				return context.Cause(ctx) //nolint:wrapcheck // the reason why somebody stopped it
+			}
+		}
+
+		offset += size
+	}
+
+	return nil
+}
+
+// seal seals a piece, which starts with a certain chunk.
+func (u *upload) seal(sealed []byte, first, chunks int64, plain []byte) []byte {
 	for number := first; ; number++ {
 		chunk := plain[:min(len(plain), format.ChunkSize)]
 		plain = plain[len(chunk):]
