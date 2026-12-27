@@ -33,6 +33,7 @@ const (
 	login        = "login"
 	key          = "key"
 	output       = "--output"
+	request      = "request"
 )
 
 // One test at a time: the programs write their coverage to the same directory, and two at once get in each other's way.

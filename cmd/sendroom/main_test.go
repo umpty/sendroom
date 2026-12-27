@@ -43,9 +43,9 @@ func TestAnswersArguments(t *testing.T) {
 		{name: "wrong key", input: "sendroom_x\n", arguments: []string{login, room.address}, code: 1, stderr: "does not know this key"},
 		{name: "strange link", input: "x\n", arguments: []string{get}, code: 1, stderr: "not a link"},
 		{name: "no link", arguments: []string{get}, code: 1, stderr: "SENDROOM_LINK"},
-		{name: "strange size", arguments: []string{"request", "--size", "many"}, code: 2, stderr: "needs a size"},
-		{name: "no room", arguments: []string{"request", "--size", "10K"}, code: 2, stderr: "at least 1M"},
-		{name: "strange count", arguments: []string{"request", "--uploads", "0"}, code: 2, stderr: "1 to 1000"},
+		{name: "strange size", arguments: []string{request, "--size", "many"}, code: 2, stderr: "needs a size"},
+		{name: "no room", arguments: []string{request, "--size", "10K"}, code: 2, stderr: "at least 1M"},
+		{name: "strange count", arguments: []string{request, "--uploads", "0"}, code: 2, stderr: "1 to 1000"},
 		{name: "strange name", arguments: []string{"delete", "x"}, code: 2, stderr: "sendroom list"},
 		{name: "strange setting", arguments: []string{serve, listenOption, "x", "--min-free", "y"}, code: 2, stderr: "--min-free"},
 		{name: "a second server", arguments: []string{serve, listenOption, "127.0.0.1:0"}, code: 1, stderr: "another sendroom"},
@@ -178,10 +178,10 @@ func TestRequests(t *testing.T) {
 	room := newWorld(t)
 	room.login()
 
-	links := objects(t, room.must("", "request", "--json", "--title", "Photos of the trip", "--uploads", "2"))[0]
+	links := objects(t, room.must("", request, "--json", "--title", "Photos of the trip", "--uploads", "2"))[0]
 	give, keep, id := fmt.Sprintln(links["send"]), fmt.Sprintln(links["inbox"]), fmt.Sprint(links["id"])
 
-	contains(t, "text", room.must("", "request"), "Give away: "+room.address+"/r/", "Keep:      "+room.address+"/i/")
+	contains(t, "text", room.must("", request), "Give away: "+room.address+"/r/", "Keep:      "+room.address+"/i/")
 	contains(t, "empty", room.run(keep, get).stderr, "Nothing else is there")
 
 	path := room.file("a", 1000)
