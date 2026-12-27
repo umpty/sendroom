@@ -715,8 +715,11 @@ func TestGathersWhatCanBeSent(t *testing.T) {
 	assert.True(t, "a device", err != nil)
 
 	write(t, filepath.Join(root, "bad")+"/a\nb", 1)
-	_, err = client.Gather([]string{filepath.Join(root, "bad")})
+	_, err = client.Gather([]string{filepath.Join(root, "bad") + "/a\nb"})
 	assert.Is(t, "a line break", err, format.ErrName)
+
+	found, err = client.Gather([]string{filepath.Join(root, "bad")})
+	assert.True(t, "a line break in a directory", err != nil && len(found.Others) == 1)
 }
 
 func TestAddressesOfServers(t *testing.T) {

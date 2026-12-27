@@ -196,7 +196,7 @@ func resumable(err error) bool {
 
 func gather(screen *console.Console, arguments []string, skip bool) ([]client.Source, error) { //nolint:revive // it is an option
 	found, err := client.Gather(arguments)
-	if err != nil {
+	if found == nil {
 		return nil, err //nolint:wrapcheck // it names the file
 	}
 
@@ -208,6 +208,10 @@ func gather(screen *console.Console, arguments []string, skip bool) ([]client.So
 		}
 
 		screen.Say(fmt.Sprintf("not sent: %q is %s", one.Place, one.Why))
+	}
+
+	if err != nil {
+		return nil, err //nolint:wrapcheck // see above
 	}
 
 	if len(found.Others) > 0 && !skip {
@@ -253,9 +257,8 @@ func (s *sendOptions) connect(ctx context.Context, screen *console.Console, want
 		return nil, explain(err)
 	}
 
-	if invited.Title != "" {
-		screen.Note(fmt.Sprintf("Request: %q", invited.Title))
-	}
+	screen.Note(fmt.Sprintf("Request: %q, takes %s and %s until %s", invited.Title,
+		console.Count(invited.Transfers, "upload", "uploads"), console.Size(invited.Bytes), console.When(invited.Expires)))
 
 	wanted.Request = link
 

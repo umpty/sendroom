@@ -19,10 +19,13 @@ import (
 const (
 	mostUploads = 1000
 	requestKind = "request"
+	// leastRoom is more than one small file takes when it is sealed.
+	leastRoom = 1 << 20
 )
 
 var (
 	errUploads = fmt.Errorf("--uploads is 1 to %d", mostUploads)
+	errRoom    = errors.New("--size is at least 1M")
 	errNoID    = errors.New("is not the name of a transfer or a request, see: sendroom list")
 )
 
@@ -49,6 +52,10 @@ func requestCommand(screen *console.Console) *cobra.Command {
 			bytes, err := server.ParseSize(limit)
 			if err != nil {
 				return usageError{fmt.Errorf("--size %q %w", limit, err)}
+			}
+
+			if bytes < leastRoom {
+				return usageError{errRoom}
 			}
 
 			if wanted.Transfers < 1 || wanted.Transfers > mostUploads {
@@ -115,6 +122,10 @@ func listCommand(screen *console.Console) *cobra.Command {
 			all, err := owned(command.Context(), screen)
 			if err != nil {
 				return err
+			}
+
+			if len(all) == 0 {
+				screen.Note("Nothing is there")
 			}
 
 			for index := range all {
