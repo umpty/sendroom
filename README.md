@@ -162,6 +162,7 @@ location / {
 ```
 
 - `Host` is needed to sign in in a browser. Write `$host:$server_port` when the public address has a port. `X-Forwarded-For` tells visitors apart, which counts for the limits of each.
+- nginx is installed with room for so few connections that strangers can take all of them. Write `worker_rlimit_nofile 65535;` at the top of `nginx.conf`, and `worker_connections 32000;` in `events`.
 - An upload is a series of requests of 16 MB at most, and of less when the connection is slow or the proxy takes no more.
 - The limits in time are for strangers who begin requests and never end them. With 1500 of those a second, others can still sign in, send and receive, behind both proxies. Caddy takes up to 2 GB of memory then.
 

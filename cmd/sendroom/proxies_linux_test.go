@@ -44,6 +44,16 @@ func block(t *testing.T, after string) string {
 	return regexp.MustCompile("(?s)```[a-z]*\n(.*?)```").FindStringSubmatch(rest)[1]
 }
 
+// line returns a setting that the README names between other words.
+func line(t *testing.T, setting string) string {
+	t.Helper()
+
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	check(t, err)
+
+	return regexp.MustCompile("`(" + setting + " [^`]+)`").FindStringSubmatch(string(readme))[1]
+}
+
 // certificate makes one for this machine that signs itself.
 func certificate(t *testing.T, directory string) (certificate, secret string) {
 	t.Helper()
@@ -101,8 +111,10 @@ func nginx(t *testing.T, room *world) string {
 	// A small server has one processor.
 	content = regexp.MustCompile(`worker_processes .*;`).ReplaceAllString(content, "worker_processes 1;")
 
+	content = regexp.MustCompile(`worker_connections +\d+;`).ReplaceAllString(content, line(t, "worker_connections"))
+
 	file := filepath.Join(directory, "nginx.conf")
-	check(t, os.WriteFile(file, []byte("pid "+filepath.Join(directory, "pid")+";\n"+content), 0o600)) //nolint:gosec // the test made the directory
+	check(t, os.WriteFile(file, []byte(line(t, "worker_rlimit_nofile")+"\npid "+filepath.Join(directory, "pid")+";\n"+content), 0o600)) //nolint:gosec // the test made the directory
 	start(t, nil, "nginx", "-c", file, "-e", "stderr", "-g", "daemon off;")
 
 	return certificate
