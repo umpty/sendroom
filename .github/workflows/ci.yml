@@ -24,13 +24,20 @@ jobs:
     with:
       os: ${{ needs.repo.outputs.os }}
       packages: ${{ needs.repo.outputs.packages }}
+  web:
+    if: ${{ !cancelled() }}
+    needs: repo
+    uses: umpty/.github/.github/workflows/web.yml@main
+    with:
+      directory: web
   gate:
     if: ${{ always() }}
-    needs: [repo, check]
+    needs: [repo, check, web]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$REPO" = success && test "$CHECK" = success
+      - run: test "$REPO" = success && test "$CHECK" = success && test "$WEB" = success
         env:
           REPO: ${{ needs.repo.result }}
           CHECK: ${{ needs.check.result }}
+          WEB: ${{ needs.web.result }}

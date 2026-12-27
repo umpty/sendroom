@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types sendroom"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Send files - sendroom</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+    <script type="module" crossorigin src="/assets/request.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/api.js">
+    <link rel="modulepreload" crossorigin href="/assets/dom.js">
+    <link rel="modulepreload" crossorigin href="/assets/base.js">
+    <link rel="modulepreload" crossorigin href="/assets/encoding.js">
+    <link rel="modulepreload" crossorigin href="/assets/link.js">
+    <link rel="modulepreload" crossorigin href="/assets/list.js">
+    <link rel="modulepreload" crossorigin href="/assets/trusted.js">
+    <link rel="modulepreload" crossorigin href="/assets/sender.js">
+    <link rel="stylesheet" crossorigin href="/assets/page.css">
+  </head>
+  <body>
+    <header class="bar">
+      <a class="home" href="/"><img src="/assets/logo.svg" width="32" height="32" alt=""><span>sendroom</span></a>
+    </header>
+    <main>
+      <h1 id="title">Send files</h1>
+      <p class="muted" id="state" role="status">Loading</p>
+      <p class="problem" id="refused" role="alert"></p>
+      <form class="envelope" id="form" hidden aria-label="Files to send">
+        <div class="empty" id="empty">
+          <p>Drop files here</p>
+          <div class="row">
+            <button class="button" id="choose" type="button" data-for="pick">Choose files</button>
+            <button class="button plain" type="button" data-for="folder" hidden>Choose a folder</button>
+          </div>
+        </div>
+        <div class="progress" id="filled" hidden>
+          <div class="row spread">
+            <p class="figure" id="sum"></p>
+            <button class="quiet" type="button" data-for="pick">Add files</button>
+          </div>
+          <ul class="files" id="files"></ul>
+          <div><button class="button" id="send" type="submit">Send</button></div>
+        </div>
+        <div class="progress" id="going" hidden></div>
+        <div class="progress" id="over" hidden>
+          <h2 id="done" tabindex="-1">Sent</h2>
+          <div class="progress" id="result"></div>
+          <div><button class="quiet" id="more" type="button">Send more</button></div>
+        </div>
+        <p class="problem" id="problem" role="alert"></p>
+        <input id="pick" type="file" multiple hidden>
+        <input id="folder" type="file" webkitdirectory hidden>
+      </form>
+      <p class="muted" id="until"></p>
+    </main>
+  </body>
+</html>

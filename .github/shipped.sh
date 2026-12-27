@@ -15,3 +15,4 @@ if [ ! -f "$root/LICENSE" ]; then
   root=${root%/*}
 fi
 printf 'Go standard library\t%s\tBSD-3-Clause\t%s\t\n' "$(go env GOVERSION)" "$root/LICENSE"
+printf 'pages (npm packages)\t-\tsee below\tinternal/site/files/licenses.md\t\n'

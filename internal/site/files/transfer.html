@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types sendroom"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Files for you - sendroom</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+    <script type="module" crossorigin src="/assets/transfer.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/api.js">
+    <link rel="modulepreload" crossorigin href="/assets/dom.js">
+    <link rel="modulepreload" crossorigin href="/assets/base.js">
+    <link rel="modulepreload" crossorigin href="/assets/encoding.js">
+    <link rel="modulepreload" crossorigin href="/assets/link.js">
+    <link rel="modulepreload" crossorigin href="/assets/list.js">
+    <link rel="modulepreload" crossorigin href="/assets/job.js">
+    <link rel="modulepreload" crossorigin href="/assets/trusted.js">
+    <link rel="modulepreload" crossorigin href="/assets/received.js">
+    <link rel="stylesheet" crossorigin href="/assets/page.css">
+  </head>
+  <body>
+    <header class="bar">
+      <a class="home" href="/"><img src="/assets/logo.svg" width="32" height="32" alt=""><span>sendroom</span></a>
+    </header>
+    <main>
+      <h1>Files for you</h1>
+      <section class="envelope" aria-label="Files" data-closed>
+        <p id="state" role="status">Opening</p>
+        <form class="form" hidden>
+          <div class="field">
+            <label for="password">Password</label><input id="password" type="password" required autocomplete="current-password" aria-describedby="problem">
+          </div>
+          <div><button class="button" id="open" type="submit">Open</button></div>
+        </form>
+        <p class="problem" id="problem" role="alert"></p>
+        <p id="command" hidden><code>sendroom get</code></p>
+        <div id="content"></div>
+      </section>
+      <p class="muted" id="until"></p>
+    </main>
+  </body>
+</html>

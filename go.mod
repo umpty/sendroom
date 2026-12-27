@@ -2,6 +2,8 @@ module github.com/umpty/sendroom
 
 go 1.27.0
 
+ignore ./web
+
 require (
 	filippo.io/age v1.4.0
 	github.com/spf13/cobra v1.10.2

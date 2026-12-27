@@ -1,0 +1,75 @@
+:root {
+  color-scheme: light dark;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  --size-icon: 1.25rem;
+  --size-mark: 2rem;
+  --size-control: 2.75rem;
+  --size-target: 3rem;
+  --size-flap: clamp(3.5rem, 13vw, 6rem);
+
+  --width-page: 44rem;
+  --width-form: 24rem;
+
+  --font-text: system-ui, sans-serif;
+  --font-code: ui-monospace, "SF Mono", "Cascadia Mono", "Liberation Mono", monospace;
+  --text-small: 0.875rem;
+  --text-body: 1rem;
+  --text-large: 1.25rem;
+  --text-title: 1.75rem;
+  --line-body: 1.5;
+  --line-heading: 1.2;
+  --weight-body: 400;
+  --weight-strong: 650;
+
+  --background: light-dark(#f4f3f2, #161413);
+  --surface: light-dark(#ffffff, #211e1c);
+  --text: light-dark(#1b1614, #f2ede9);
+  --text-muted: light-dark(#625a55, #aea49d);
+  --border: light-dark(#857b75, #837972);
+  --rule: light-dark(#dcd7d3, #3a3531);
+  --envelope: light-dark(#ffb199, #e9977d);
+  --envelope-hover: light-dark(#ffa387, #f2a58d);
+  --envelope-line: light-dark(#8a4a35, #6b3423);
+  --flap: light-dark(#f39a7f, #c97860);
+  --text-on-envelope: light-dark(#1b1614, #1b1310);
+  --action: light-dark(#1b1614, #f2ede9);
+  --action-hover: light-dark(#3d332e, #ffffff);
+  --text-on-action: light-dark(#ffffff, #161413);
+  --action-on-envelope: light-dark(#1b1614, #1b1310);
+  --action-on-envelope-hover: light-dark(#3d332e, #3b2a23);
+  --text-on-action-envelope: light-dark(#ffffff, #fff4ef);
+  --focus: light-dark(#1b1614, #f2ede9);
+  --focus-on-envelope: light-dark(#1b1614, #1b1310);
+  --danger: light-dark(#a8241a, #ff9a8d);
+
+  --border-thin: 1px;
+  --border-thick: 2px;
+
+  --radius-small: 0.375rem;
+  --radius-large: 0.75rem;
+
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  --layer-raised: 1;
+
+  --duration-enter: 240ms;
+  --duration-leave: 160ms;
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-enter: 0ms;
+    --duration-leave: 0ms;
+  }
+}
