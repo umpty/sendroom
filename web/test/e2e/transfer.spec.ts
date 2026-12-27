@@ -150,7 +150,7 @@ test('somebody without a key sends to a request', async ({ signed, browser }, in
 
   const guest = await (await browser.newContext()).newPage();
   const problems = watch(guest);
-  await guest.goto(give);
+  await visit(guest, give);
   await expect(guest.getByRole('heading', { name: 'Photos of the trip' })).toBeVisible();
   await expectGood(guest);
   await guest.locator('#pick').setInputFiles(write(info.outputPath(), 'a.txt', 'hello'));
@@ -160,7 +160,7 @@ test('somebody without a key sends to a request', async ({ signed, browser }, in
   await guest.getByRole('button', { name: 'Send more' }).click();
   await expect(guest.getByRole('button', { name: 'Choose files' })).toBeVisible();
 
-  await guest.goto(own);
+  await visit(guest, own);
   await expectGood(guest);
   const { path } = await saved(guest, 'Save a.txt');
   expect(readFileSync(path).toString()).toBe('hello');
