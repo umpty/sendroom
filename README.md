@@ -178,6 +178,8 @@ Every option of `sendroom serve` is also a variable. An option wins.
 | `SENDROOM_MAX_STORAGE` | `--max-storage` | `0` | Most room for all files together, 0 for no limit but the disk |
 | `SENDROOM_MIN_FREE` | `--min-free` | `1G` | Take no files when the disk would have less free than this |
 
+To back up or move a server, stop it and copy the directory of the data. Everything is in there.
+
 The command reads `SENDROOM_SERVER` and `SENDROOM_KEY` instead of what `sendroom login` stored.
 
 ## Development

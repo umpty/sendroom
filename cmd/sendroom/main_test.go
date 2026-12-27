@@ -122,6 +122,40 @@ func TestSendsAndGets(t *testing.T) {
 	}
 }
 
+func TestSaysWhetherADownloadGoesOn(t *testing.T) {
+	t.Parallel()
+
+	const advice = "goes on where it stopped"
+
+	room := newWorld(t)
+	room.login()
+
+	link := room.must("", send, "--downloads", "1", room.file("a", 300*megabyte))
+	target := t.TempDir()
+	getting := room.command([]string{"SENDROOM_LINK=" + strings.TrimSpace(link)}, get, output, target)
+
+	var stderr strings.Builder
+
+	getting.Stderr = &stderr
+	prepare(getting)
+	check(t, getting.Start())
+	wait(t, "a part of the download", func() bool {
+		found, err := filepath.Glob(filepath.Join(target, ".sendroom-*", "part-0"))
+		check(t, err)
+
+		return len(found) > 0
+	})
+
+	done := room.run(link, get, output, t.TempDir())
+	contains(t, "too late", done.stderr, "no downloads left")
+	lacks(t, "too late", done.stderr, advice)
+	check(t, interrupt(getting.Process))
+
+	if getting.Wait() != nil {
+		contains(t, "stopped", stderr.String(), advice)
+	}
+}
+
 func TestPasswords(t *testing.T) {
 	t.Parallel()
 

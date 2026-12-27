@@ -173,6 +173,13 @@ func Saved(directory string, one *Received) bool {
 	return target.Close() == nil && saved
 }
 
+// Begun tells whether a directory has a part of a transfer that Save goes on with.
+func (r *Received) Begun(directory string) bool {
+	info, err := os.Lstat(filepath.Join(directory, workPrefix+r.Transfer.ID))
+
+	return err == nil && info.IsDir()
+}
+
 // Save writes the files into a directory. None of them has its name before all of them are complete.
 func (r *Received) Save(ctx context.Context, directory string, progress func(done, all int64)) error {
 	if err := os.MkdirAll(directory, room); err != nil { //nolint:gosec // the umask of the user decides, as for every program

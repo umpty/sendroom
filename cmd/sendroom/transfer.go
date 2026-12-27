@@ -431,6 +431,10 @@ func save(ctx context.Context, screen *console.Console, chosen *getOptions, one 
 	screen.Advice = "The same command goes on where it stopped"
 
 	if err := one.Save(ctx, directory, screen.Begin("Receiving")); err != nil {
+		if !one.Begun(directory) {
+			screen.Advice = ""
+		}
+
 		return explain(err)
 	}
 
