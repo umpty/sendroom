@@ -129,12 +129,12 @@ func (a *API) upload(writer http.ResponseWriter, request *http.Request) error {
 		return problem(http.StatusLengthRequired, TypeInvalid, "Content-Length is missing")
 	}
 
-	owner := transfer.Owner
+	places, owner := a.uploads, transfer.Owner
 	if transfer.Request != "" {
-		owner = transfer.Request
+		places, owner = a.invited, transfer.Request
 	}
 
-	leave, err := place(a.uploads, owner, request)
+	leave, err := place(places, owner, request)
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func (a *API) listTransfers(writer http.ResponseWriter, request *http.Request, k
 }
 
 func pageOf(transfers []vault.Transfer, request *http.Request) *Transfers {
-	chosen, next := page(transfers, request, func(one *vault.Transfer) string { return one.ID })
+	chosen, next := page(transfers, request, func(one *vault.Transfer) (time.Time, string) { return one.Created, one.ID })
 	list := &Transfers{Transfers: make([]Transfer, 0, len(chosen)), Next: next}
 
 	for index := range chosen {
@@ -366,21 +366,22 @@ func pageOf(transfers []vault.Transfer, request *http.Request) *Transfers {
 	return list
 }
 
-// page cuts a list. The part starts after the name in the address, or at the start when that is not there any more.
-func page[T any](all []T, request *http.Request, name func(*T) string) (part []T, next string) {
-	after := request.URL.Query().Get("after")
+// page cuts a list that is in the order of time and name. The part starts after a place in that order, so it does not
+// matter whether what was there is deleted by now.
+func page[T any](all []T, request *http.Request, place func(*T) (time.Time, string)) (part []T, next string) {
+	mark := func(one *T) string {
+		created, name := place(one)
 
-	for index := range all {
-		if name(&all[index]) == after {
-			all = all[index+1:]
+		return created.UTC().Format("20060102150405.000000000") + "-" + name
+	}
 
-			break
-		}
+	if after := request.URL.Query().Get("after"); after != "" {
+		all = slices.DeleteFunc(slices.Clone(all), func(one T) bool { return mark(&one) <= after })
 	}
 
 	if len(all) <= pageLength {
 		return all, ""
 	}
 
-	return all[:pageLength], name(&all[pageLength-1])
+	return all[:pageLength], mark(&all[pageLength-1])
 }

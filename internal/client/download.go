@@ -554,6 +554,11 @@ func (a *arrival) move(from, to, name string) error {
 		return a.target.Remove(from) //nolint:wrapcheck // the name is in the error
 	}
 
+	if a.same(from, to) {
+		// An earlier run was cut between the two steps.
+		return a.target.Remove(from) //nolint:wrapcheck // the name is in the error
+	}
+
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%q %w", name, errExists)
 	}
@@ -567,4 +572,15 @@ func (a *arrival) move(from, to, name string) error {
 	}
 
 	return nil
+}
+
+func (a *arrival) same(one, other string) bool {
+	first, err := a.target.Lstat(one)
+	if err != nil {
+		return false
+	}
+
+	second, err := a.target.Lstat(other)
+
+	return err == nil && os.SameFile(first, second)
 }

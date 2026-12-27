@@ -33,6 +33,7 @@ const (
 	login        = "login"
 	key          = "key"
 	output       = "--output"
+	request      = "request"
 )
 
 // One test at a time: the programs write their coverage to the same directory, and two at once get in each other's way.
@@ -70,6 +71,10 @@ func lacks(t *testing.T, what, text string, parts ...string) {
 
 //nolint:gochecknoglobals // building takes long, and every test uses the same program
 var build = sync.OnceValues(func() (string, error) {
+	if made := os.Getenv("SENDROOM_TEST_PROGRAM"); made != "" {
+		return made, nil
+	}
+
 	directory, err := os.MkdirTemp("", "sendroom-test-")
 	if err != nil {
 		return "", err //nolint:wrapcheck // the caller stops at any error
@@ -96,7 +101,7 @@ var build = sync.OnceValues(func() (string, error) {
 func TestMain(m *testing.M) {
 	code := m.Run()
 
-	if binary, err := build(); err == nil {
+	if binary, err := build(); err == nil && binary != os.Getenv("SENDROOM_TEST_PROGRAM") {
 		if err := os.RemoveAll(filepath.Dir(binary)); err != nil {
 			code = 1
 		}
@@ -113,6 +118,8 @@ type world struct {
 	address string
 	server  *exec.Cmd
 	log     *os.File
+	// more goes into the environment of every command.
+	more []string
 }
 
 type result struct {
@@ -141,7 +148,7 @@ func (w *world) command(environment []string, arguments ...string) *exec.Cmd {
 	command := exec.CommandContext(context.WithoutCancel(w.t.Context()), binary, arguments...)
 	command.Env = append(os.Environ(), "HOME="+w.home, "XDG_CONFIG_HOME="+w.home, "XDG_STATE_HOME="+w.home, "XDG_DATA_HOME=", "LOCALAPPDATA="+w.home,
 		"SENDROOM_DATA="+w.data, "SENDROOM_MIN_FREE=0")
-	command.Env = append(command.Env, environment...)
+	command.Env = append(append(command.Env, w.more...), environment...)
 
 	return command
 }

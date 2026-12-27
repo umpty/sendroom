@@ -44,8 +44,15 @@ function headerEnd(start: Uint8Array): number {
 export async function openContent(source: Source, persistence: Persistence = {}): Promise<Opened> {
   const { id, ticket, size, identity } = source;
   const path = `transfers/${id}/content`;
-  const get = (from: number, to: number) =>
-    bytes({ path, proof: ticket, range: [from, to], signal: persistence.signal }, persistence);
+  const get = async (from: number, to: number) => {
+    const call = { path, proof: ticket, range: [from, to], signal: persistence.signal } as const;
+    const part = await bytes(call, persistence);
+    if (part.length !== to - from) {
+      // Without this a chunk could be missing at the end of a part, and nobody would notice.
+      throw new ListError('damaged');
+    }
+    return part;
+  };
 
   const start = await get(0, Math.min(headerWindow, size));
   const end = headerEnd(start);

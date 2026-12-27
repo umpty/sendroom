@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/umpty/sendroom/internal/api"
 	"github.com/umpty/sendroom/internal/client"
 	"github.com/umpty/sendroom/internal/console"
 	"github.com/umpty/sendroom/internal/disk"
@@ -32,6 +33,7 @@ var (
 	errNoServer = errors.New("no server is known yet, start with: sendroom login https://send.example.org")
 	errNoPlace  = errors.New("no directory for settings is known, set " + serverVariable + " and " + keyVariable)
 	errBool     = errors.New("needs true or false")
+	errUnknown  = errors.New("the server does not know this key")
 )
 
 // account is where somebody sends his files, and with which key.
@@ -176,6 +178,10 @@ func loginCommand(screen *console.Console) *cobra.Command {
 			key = strings.TrimSpace(key)
 
 			found, err := connected.Account(command.Context(), key)
+			if client.Is(err, api.TypeSignIn) {
+				return fmt.Errorf("%s: %w", connected.Server(), errUnknown)
+			}
+
 			if err != nil {
 				return explain(err)
 			}

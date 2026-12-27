@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"slices"
+
+	"github.com/umpty/sendroom/internal/disk"
 )
 
 // ForReading returns a transfer to whoever has its link, or the inbox of its request.
@@ -81,7 +83,7 @@ func (v *Vault) Start(id, proof, hash string) (Transfer, error) {
 	next.Used++
 	next.Downloads = append(slices.DeleteFunc(next.Downloads, func(other string) bool { return !one.live(other, now) }), hash)
 
-	if err := v.save(&next); err != nil {
+	if err := v.note(&next); err != nil {
 		return Transfer{}, full(err)
 	}
 
@@ -89,6 +91,18 @@ func (v *Vault) Start(id, proof, hash string) (Transfer, error) {
 	one.seen[hash] = now
 
 	return one.copy(), nil
+}
+
+// note writes down a download. Without a limit the number only informs, so a full disk does not stop anybody.
+func (v *Vault) note(one *Transfer) error {
+	err := v.save(one)
+	if one.Limit == 0 && disk.Full(err) {
+		v.options.Log.Warn("the disk is full, a download is not written down", "id", one.ID)
+
+		return nil
+	}
+
+	return err
 }
 
 // Finish ends a download. After the last one the transfer is deleted.
@@ -108,7 +122,7 @@ func (v *Vault) Finish(id, ticket string) error {
 		return ErrDenied
 	}
 
-	err = v.save(&next)
+	err = v.note(&next)
 	if err == nil {
 		one.Downloads = next.Downloads
 	}

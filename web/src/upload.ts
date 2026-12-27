@@ -12,12 +12,13 @@ import {
 } from './api.ts';
 import { encode, enter, hash, newId, newSecret } from './encoding.ts';
 import { type Entry, newIndex, recipientOf, sealIndex, seconds, total } from './list.ts';
+import { Pace } from './pace.ts';
 import { ChangedError, Interruption, Refusal } from './problem.ts';
 import { padded } from './size.ts';
 
-const pieceBytes = 16 * 1024 * 1024;
-const smallBody = 512 * 1024;
-const readBytes = 1024 * 1024;
+// Firefox keeps more of what was sent in memory when the pieces are larger.
+const pieceBytes = 4 * 1024 * 1024;
+const zeros = 64 * 1024;
 const quiet = 90_000;
 
 export type Item = { readonly path: string; readonly file: File };
@@ -48,32 +49,40 @@ export type Sent = {
 };
 
 /** Gives the files one after the other, and zeros up to the padded length, without ever holding much. */
-function contentOf(items: readonly Item[], size: number): ReadableStream<Uint8Array> {
-  let number = 0;
-  let offset = 0;
+async function* contentOf(items: readonly Item[], size: number): AsyncGenerator<Uint8Array> {
   let given = 0;
+  for (const { path, file } of items) {
+    const reader = file.stream().getReader();
+    let left = file.size;
+    while (true) {
+      const { value } = await reader.read().catch((cause: unknown) => {
+        throw new ChangedError(path, { cause });
+      });
+      if (value === undefined) {
+        break;
+      }
+      left -= value.length;
+      yield value;
+    }
+    if (left !== 0) {
+      throw new ChangedError(path);
+    }
+    given += file.size;
+  }
+  for (; given < size; given += zeros) {
+    yield new Uint8Array(Math.min(zeros, size - given));
+  }
+}
+
+function streamOf(parts: AsyncGenerator<Uint8Array>): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        while (number < items.length && offset >= (items[number]?.file.size ?? 0)) {
-          number += 1;
-          offset = 0;
-        }
-        const item = items[number];
-        let block: Uint8Array;
-        if (item === undefined) {
-          block = new Uint8Array(Math.min(readBytes, size - given));
-        } else {
-          const end = Math.min(offset + readBytes, item.file.size);
-          block = await read(item, offset, end);
-          offset = end;
-        }
-        given += block.length;
-        if (block.length > 0) {
-          controller.enqueue(block);
-        }
-        if (given >= size) {
+        const { value, done } = await parts.next();
+        if (done) {
           controller.close();
+        } else {
+          controller.enqueue(value);
         }
       },
     },
@@ -81,40 +90,34 @@ function contentOf(items: readonly Item[], size: number): ReadableStream<Uint8Ar
   );
 }
 
-async function read({ path, file }: Item, from: number, to: number): Promise<Uint8Array> {
-  try {
-    const block = new Uint8Array(await file.slice(from, to).arrayBuffer());
-    if (block.length === to - from) {
-      return block;
-    }
-  } catch (cause) {
-    throw new ChangedError(path, { cause });
-  }
-  throw new ChangedError(path);
-}
+type Block = Uint8Array<ArrayBuffer>;
 
-/** Takes sealed bytes out of a stream, so many at a time, with something in front. */
-function pieces(start: Uint8Array, stream: ReadableStream<Uint8Array>): () => Promise<Blob> {
+/** Takes sealed bytes out of a stream into a block, with something in front, and gives the part that it filled. */
+function pieces(
+  start: Uint8Array,
+  stream: ReadableStream<Uint8Array>,
+): (into: Block) => Promise<Block> {
   const reader = stream.getReader();
   let rest: Uint8Array | undefined = start;
-  return async () => {
-    const piece: Uint8Array<ArrayBuffer>[] = [];
-    let room = pieceBytes;
-    while (room > 0) {
+  return async (into) => {
+    let filled = 0;
+    while (filled < into.length) {
       rest ??= (await reader.read()).value;
       if (rest === undefined) {
         break;
       }
-      const part: Uint8Array = rest.subarray(0, room);
-      piece.push(new Uint8Array(part));
-      room -= part.length;
+      const part: Uint8Array = rest.subarray(0, into.length - filled);
+      into.set(part, filled);
+      filled += part.length;
       rest = part.length < rest.length ? rest.subarray(part.length) : undefined;
     }
-    return new Blob(piece);
+    return into.subarray(0, filled);
   };
 }
 
 type Sending = {
+  /** All pieces go with the same one, because a browser keeps what an old one sent for a while. */
+  readonly request: XMLHttpRequest;
   readonly id: string;
   readonly proof: string;
   readonly size: number;
@@ -123,27 +126,26 @@ type Sending = {
 };
 
 /** Sends a body. Only XMLHttpRequest says in every browser how much of it is on its way. */
-function patch(sending: Sending, offset: number, body: Blob): Promise<Transfer> {
-  const { id, proof, size, progress, persistence } = sending;
+function patch(sending: Sending, offset: number, body: Block): Promise<Transfer> {
+  const { request, id, proof, size, progress, persistence } = sending;
   return new Promise((done, fail) => {
-    const request = new XMLHttpRequest();
+    const over = new AbortController();
     let watch = setTimeout(() => request.abort(), quiet);
     const moves = () => {
       clearTimeout(watch);
       watch = setTimeout(() => request.abort(), quiet);
     };
-    const stop = () => request.abort();
     request.open('PATCH', url(`transfers/${id}/upload`));
     request.setRequestHeader('Authorization', `Bearer ${proof}`);
     request.setRequestHeader('Upload-Offset', String(offset));
     request.setRequestHeader('Content-Type', 'application/octet-stream');
-    request.upload.addEventListener('progress', ({ loaded }) => {
+    const moved = ({ loaded }: ProgressEvent) => {
       moves();
       progress({ done: offset + loaded, all: size, waits: false });
-    });
-    request.addEventListener('loadend', () => {
+    };
+    const ended = () => {
       clearTimeout(watch);
-      persistence.signal?.removeEventListener('abort', stop);
+      over.abort();
       if (request.status === 0) {
         fail(new Interruption('the connection broke'));
       } else if (request.status === 200) {
@@ -156,8 +158,10 @@ function patch(sending: Sending, offset: number, body: Blob): Promise<Transfer> 
         const after = request.getResponseHeader('Retry-After');
         fail(refusal(request.status, request.responseText, after));
       }
-    });
-    persistence.signal?.addEventListener('abort', stop);
+    };
+    request.upload.addEventListener('progress', moved, over);
+    request.addEventListener('loadend', ended, over);
+    persistence.signal?.addEventListener('abort', () => request.abort(), over);
     request.send(body);
   });
 }
@@ -169,22 +173,29 @@ async function stateOf({ id, proof, persistence }: Sending): Promise<Transfer> {
 }
 
 /** Sends one piece. It stays in memory until all of it arrived, so that whatever goes again is the same. */
-async function place(sending: Sending, start: number, piece: Blob): Promise<Transfer | undefined> {
-  const end = start + piece.size;
+async function place(
+  sending: Sending,
+  pace: Pace,
+  start: number,
+  piece: Block,
+): Promise<Transfer | undefined> {
+  const end = start + piece.length;
   let received = start;
-  let most = pieceBytes;
   let state: Transfer | undefined;
   await insist(
     async (moved) => {
       while (received < end) {
         const from = received - start;
+        const body = piece.subarray(from, from + pace.body);
+        const began = performance.now();
         try {
-          state = await patch(sending, received, piece.slice(from, from + most));
+          state = await patch(sending, received, body);
+          pace.sent(body.length, performance.now() - began);
         } catch (error) {
-          if (isTooLarge(error) && most > smallBody) {
-            most = smallBody;
+          if (isTooLarge(error) && pace.tooLarge()) {
             continue;
           }
+          pace.slower();
           const broken = error instanceof Interruption;
           if (!broken && !(error instanceof Refusal && error.kind === 'offset')) {
             throw error;
@@ -195,7 +206,8 @@ async function place(sending: Sending, start: number, piece: Blob): Promise<Tran
             throw error;
           }
         }
-        if (state.received <= received || state.received > end) {
+        const other = state.id !== sending.id || state.size !== sending.size;
+        if (other || state.received <= received || state.received > end) {
           throw new Refusal('strange', 200);
         }
         received = state.received;
@@ -248,12 +260,13 @@ export async function upload(
   const sealer = new Encrypter();
   sealer.addRecipient(await recipientOf(index.identity));
   const length = padded(total(files));
-  const sealed = await sealer.encrypt(contentOf(items, length));
+  const sealed = await sealer.encrypt(streamOf(contentOf(items, length)));
 
   const id = newId();
   const proof = encode(newSecret());
   const size = list.length + sealed.size(length);
-  const sending = { id, proof, size, progress, persistence };
+  const request = new XMLHttpRequest();
+  const sending = { request, id, proof, size, progress, persistence };
   await announce(
     target,
     id,
@@ -262,19 +275,24 @@ export async function upload(
   );
 
   const take = pieces(list, sealed);
+  const pace = new Pace(pieceBytes);
   let state: Transfer | undefined;
   let start = 0;
   try {
-    // The next piece is sealed while this one is on its way.
-    for (let next = take(); ; ) {
+    // The next piece is sealed while this one is on its way. There are only two blocks, by turns, because a browser
+    // keeps old ones for a while.
+    const blocks = [new Uint8Array(pieceBytes), new Uint8Array(pieceBytes)] as const;
+    let turn = 0;
+    for (let next = take(blocks[0]); ; ) {
       const piece = await next;
-      if (piece.size === 0) {
+      if (piece.length === 0) {
         break;
       }
-      next = take();
+      turn = 1 - turn;
+      next = take(turn === 0 ? blocks[0] : blocks[1]);
       next.catch(() => undefined);
-      state = await place(sending, start, piece);
-      start += piece.size;
+      state = await place(sending, pace, start, piece);
+      start += piece.length;
     }
   } catch (error) {
     if (error instanceof ChangedError || persistence.signal?.aborted) {

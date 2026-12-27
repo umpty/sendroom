@@ -12,6 +12,9 @@ export class FakeServer {
   breaks: readonly number[] = [];
   /** What a proxy lets through. */
   largest = Number.POSITIVE_INFINITY;
+  /** How many bytes every part that is asked for has too little. */
+  missing = 0;
+  id = 'x';
   answer: (() => Response) | undefined;
   #count = 0;
 
@@ -24,9 +27,14 @@ export class FakeServer {
       status = 0;
       responseText = '';
       #headers = new Headers();
-      #ended = false;
+      #ended = true;
+      #sent: ReturnType<typeof setTimeout> | undefined;
 
-      open(): void {}
+      open(): void {
+        clearTimeout(this.#sent);
+        this.#ended = false;
+        this.#headers = new Headers();
+      }
 
       setRequestHeader(name: string, value: string): void {
         this.#headers.set(name, value);
@@ -49,11 +57,12 @@ export class FakeServer {
         }
       }
 
-      send(body: Blob): void {
-        body.arrayBuffer().then((data) => {
-          this.upload.dispatchEvent(new ProgressEvent('progress', { loaded: data.byteLength / 2 }));
+      send(body: Uint8Array): void {
+        const data = body.slice();
+        this.#sent = setTimeout(() => {
+          this.upload.dispatchEvent(new ProgressEvent('progress', { loaded: data.length / 2 }));
           const offset = Number(this.#headers.get('Upload-Offset'));
-          const [status, text] = server.patch(offset, new Uint8Array(data));
+          const [status, text] = server.patch(offset, data);
           this.#end(status, text);
         });
       }
@@ -70,9 +79,9 @@ export class FakeServer {
     return this.breaks.includes(this.#count);
   }
 
-  state(): string {
+  state(changed: object = {}): string {
     return JSON.stringify({
-      id: 'x',
+      id: this.id,
       size: this.size,
       index_size: 1,
       received: this.received,
@@ -80,6 +89,7 @@ export class FakeServer {
       expires: '2026-01-08T00:00:00Z',
       limit: 0,
       used: 0,
+      ...changed,
     });
   }
 
@@ -113,15 +123,15 @@ export class FakeServer {
     if (method === 'PUT') {
       this.size = Number(/"size":(\d+)/.exec(String(body))?.[1]);
       this.content = new Uint8Array(this.size);
+      this.id = path.split('/').at(-1) ?? '';
       return new Response(this.state(), { status: 201 });
     }
     const range = /^bytes=(\d+)-(\d+)$/.exec(new Headers(headers).get('Range') ?? '');
     if (range === null) {
       return new Response(this.state());
     }
-    return new Response(this.content.slice(Number(range[1]), Number(range[2]) + 1), {
-      status: 206,
-    });
+    const end = Number(range[2]) + 1 - this.missing;
+    return new Response(this.content.slice(Number(range[1]), end), { status: 206 });
   }
 }
 

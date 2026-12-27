@@ -1,7 +1,9 @@
 package client_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -10,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -491,6 +495,64 @@ func TestAServerCannotChangeWhatWasSent(t *testing.T) {
 	}
 }
 
+func TestAListThatDoesNotFitTheFiles(t *testing.T) {
+	t.Parallel()
+
+	room := newPlace(t)
+	write(t, filepath.Join(room.files, name), 10*format.ChunkSize)
+
+	sent := assert.Must(room.client.Send(t.Context(), room.sending(t, filepath.Join(room.files, name))))(t)
+	received := assert.Must(room.client.Open(t.Context(), sent.Link, ""))(t)
+	target := t.TempDir()
+
+	received.Index.Files[0].Size *= 2
+	assert.Is(t, "more than was sent", received.Save(t.Context(), target, func(int64, int64) {}), format.ErrDamage)
+
+	received.Index.Files[0].Size = 1 << 60
+	err := received.Save(t.Context(), target, func(int64, int64) {})
+	assert.True(t, "more than there is room for", err != nil && strings.Contains(err.Error(), "no room"))
+	assert.Equal(t, "nothing stays", len(assert.Must(os.ReadDir(target))(t)), 0)
+}
+
+func TestAnAnswerAboutAnotherTransferIsNoSuccess(t *testing.T) {
+	t.Parallel()
+
+	room := newPlace(t)
+	write(t, filepath.Join(room.files, name), 10)
+
+	behind := assert.Must(url.Parse(room.server.URL))(t)
+
+	for what, change := range map[string]func(*api.Transfer){
+		"another name": func(answer *api.Transfer) { answer.ID = format.NewID() },
+		"another size": func(answer *api.Transfer) { answer.Size++; answer.Received++ },
+	} {
+		front := httptest.NewServer(&httputil.ReverseProxy{
+			Rewrite: func(request *httputil.ProxyRequest) { request.SetURL(behind) },
+			ModifyResponse: func(response *http.Response) error {
+				if response.Request.Method != http.MethodPatch {
+					return nil
+				}
+
+				var transfer api.Transfer
+				assert.OK(t, json.NewDecoder(response.Body).Decode(&transfer))
+				change(&transfer)
+
+				content := assert.Must(json.Marshal(transfer))(t)
+				response.Body = io.NopCloser(bytes.NewReader(content))
+				response.ContentLength = int64(len(content))
+				response.Header.Del("Content-Length")
+
+				return nil
+			},
+		})
+
+		quick := assert.Must(client.New(front.URL, &client.Options{Patience: time.Second}))(t)
+		_, err := quick.Send(t.Context(), room.sending(t, filepath.Join(room.files, name)))
+		assert.True(t, what, err != nil && strings.Contains(err.Error(), "no answer of a sendroom server"))
+		front.Close()
+	}
+}
+
 func TestSomebodyWithoutAKeySendsToARequest(t *testing.T) {
 	t.Parallel()
 
@@ -653,8 +715,11 @@ func TestGathersWhatCanBeSent(t *testing.T) {
 	assert.True(t, "a device", err != nil)
 
 	write(t, filepath.Join(root, "bad")+"/a\nb", 1)
-	_, err = client.Gather([]string{filepath.Join(root, "bad")})
+	_, err = client.Gather([]string{filepath.Join(root, "bad") + "/a\nb"})
 	assert.Is(t, "a line break", err, format.ErrName)
+
+	found, err = client.Gather([]string{filepath.Join(root, "bad")})
+	assert.True(t, "a line break in a directory", err != nil && len(found.Others) == 1)
 }
 
 func TestAddressesOfServers(t *testing.T) {
@@ -754,10 +819,11 @@ func TestADownloadThatWasCutWhileItNamedItsFiles(t *testing.T) {
 	}) != nil)
 	assert.OK(t, os.Remove(filepath.Join(target, "d")))
 
-	// One has its name already.
-	parts := assert.Must(filepath.Glob(filepath.Join(target, ".sendroom-*", "part-0")))(t)
+	// One has its name already, and another one has both, because giving a name takes two steps.
+	parts := assert.Must(filepath.Glob(filepath.Join(target, ".sendroom-*", "part-*")))(t)
 	assert.OK(t, os.Mkdir(filepath.Join(target, "d"), 0o700))
 	assert.OK(t, os.Rename(parts[0], filepath.Join(target, "d", "x")))
+	assert.OK(t, os.Link(parts[1], filepath.Join(target, "d", "y")))
 	assert.OK(t, received.Save(t.Context(), target, func(int64, int64) { t.Error("nothing has to come again") }))
 	assert.OK(t, os.Chtimes(filepath.Join(target, "d", "x"), time.Time{}, received.Index.Files[0].Modified))
 	same(t, target, room.files)

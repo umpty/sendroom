@@ -7039,6 +7039,7 @@ var prefix = "/api/v1/";
 var answerTime = 6e4;
 var firstPause = 500;
 var longestPause = 3e4;
+var longestTry = 12e4;
 var patience = 9e5;
 function headers$1({ proof, json, range }) {
 	return {
@@ -7094,21 +7095,25 @@ function passes(error) {
 	return error instanceof Interruption || error instanceof Refusal && ["busy", "too-slow"].includes(error.kind);
 }
 async function insist(attempt, { signal, patience: limit = patience, waits } = {}) {
-	let last = Date.now();
+	let spent = 0;
 	let pause = firstPause;
 	const progress = () => {
-		last = Date.now();
+		spent = 0;
 		pause = firstPause;
 	};
-	while (true) try {
-		return await attempt(progress);
-	} catch (error) {
-		signal?.throwIfAborted();
-		const wait = Math.max(pause, error instanceof Refusal ? error.after : 0);
-		if (!passes(error) || Date.now() - last + wait > limit) throw error;
-		waits?.(error);
-		await sleep(wait * (1 + Math.random() / 4), signal);
-		pause = Math.min(pause * 2, longestPause);
+	while (true) {
+		const began = Date.now();
+		try {
+			return await attempt(progress);
+		} catch (error) {
+			signal?.throwIfAborted();
+			const wait = Math.max(pause, error instanceof Refusal ? error.after : 0);
+			spent += Math.min(Date.now() - began, longestTry) + wait;
+			if (!passes(error) || spent > limit) throw error;
+			waits?.(error);
+			await sleep(wait * (1 + Math.random() / 4), signal);
+			pause = Math.min(pause * 2, longestPause);
+		}
 	}
 }
 function sleep(time, signal) {
@@ -7153,12 +7158,16 @@ function headerEnd(start) {
 async function openContent(source, persistence = {}) {
 	const { id, ticket, size, identity } = source;
 	const path = `transfers/${id}/content`;
-	const get = (from, to) => bytes({
-		path,
-		proof: ticket,
-		range: [from, to],
-		signal: persistence.signal
-	}, persistence);
+	const get = async (from, to) => {
+		const part = await bytes({
+			path,
+			proof: ticket,
+			range: [from, to],
+			signal: persistence.signal
+		}, persistence);
+		if (part.length !== to - from) throw new ListError("damaged");
+		return part;
+	};
 	const start = await get(0, Math.min(headerWindow, size));
 	const end = headerEnd(start);
 	const decrypter = new Decrypter();

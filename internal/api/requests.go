@@ -72,7 +72,7 @@ func between(number, least, most int64) bool { return number >= least && number 
 
 func (a *API) listRequests(writer http.ResponseWriter, request *http.Request, key *vault.Key) error {
 	_, requests := a.options.Vault.Owned(key.ID)
-	chosen, next := page(requests, request, func(one *vault.Request) string { return one.ID })
+	chosen, next := page(requests, request, func(one *vault.Request) (time.Time, string) { return one.Created, one.ID })
 	list := &Requests{Requests: make([]Request, 0, len(chosen)), Next: next}
 
 	for index := range chosen {

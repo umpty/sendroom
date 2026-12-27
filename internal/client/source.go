@@ -145,6 +145,12 @@ func (g *Gathered) walk(root string) error {
 			return plain(place, err)
 		}
 
+		if errors.Is(format.CheckPath(filepath.ToSlash(name)), format.ErrName) {
+			g.Others = append(g.Others, Skipped{Place: place, Why: "named in a way that is not allowed"})
+
+			return nil
+		}
+
 		g.add(place, name, info)
 
 		return nil

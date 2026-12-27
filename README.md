@@ -8,21 +8,50 @@ Not released yet.
 
 ## Install and update
 
-Linux and macOS:
+The server as a container, with this `compose.yaml`:
+
+```yaml
+services:
+  sendroom:
+    image: ghcr.io/umpty/sendroom:latest
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/home/nonroot
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, /usr/local/bin/sendroom, health]
+      interval: 30s
+      start_interval: 1s
+      start_period: 30s
+volumes:
+  data:
+```
+
+```sh
+docker compose up --detach
+docker compose exec sendroom /usr/local/bin/sendroom key add anna
+docker compose pull && docker compose up --detach
+```
+
+The second line makes a key for somebody who may send. The last one updates.
+
+The server and the command are the same program, and it is one file. On Linux and macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/umpty/install/main/install.sh | sh -s -- sendroom
 ```
 
-Windows:
+On Windows:
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/umpty/install/main/install.ps1))) -Name sendroom
 ```
 
 Run the same command again to update. With Homebrew: `brew install umpty/tap/sendroom` and `brew upgrade`.
-
-The server and the command are the same program.
 
 ## Usage
 
@@ -90,6 +119,52 @@ The files are sealed on the machine of the sender, as [age](https://age-encrypti
 - Everybody with the link can download. The password helps when the link gets into the wrong hands.
 - In a browser you trust the server with one more thing: the page itself. A server that was taken over could send a page that passes the key on. The command does not have this problem, because it does not come from the server.
 - Files are out of reach at the second they expire, and deleted from the disk within half a minute.
+
+## On the internet
+
+Put a reverse proxy with a certificate in front. Signing in and the pages need HTTPS everywhere but on the machine itself. A complete `Caddyfile`:
+
+```
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+		}
+	}
+}
+
+files.example.com {
+	reverse_proxy 127.0.0.1:8080 {
+		transport http {
+			keepalive_idle_conns_per_host 1000
+		}
+	}
+}
+```
+
+For nginx, in the `server` block:
+
+```nginx
+client_header_timeout 10s;
+client_max_body_size 20m;
+
+location / {
+	proxy_pass http://127.0.0.1:8080;
+	proxy_http_version 1.1;
+	proxy_set_header Connection "";
+	proxy_set_header Host $host;
+	proxy_set_header X-Forwarded-For $remote_addr;
+	proxy_set_header X-Forwarded-Proto $scheme;
+	proxy_request_buffering off;
+	proxy_buffering off;
+}
+```
+
+- `Host` is needed to sign in in a browser. Write `$host:$server_port` when the public address has a port. `X-Forwarded-For` tells visitors apart, which counts for the limits of each.
+- nginx is installed with room for so few connections that strangers can take all of them. Write `worker_rlimit_nofile 65535;` at the top of `nginx.conf`, and `worker_connections 32000;` in `events`.
+- An upload is a series of requests of 16 MB at most, and of less when the connection is slow or the proxy takes no more.
+- The limits in time are for strangers who begin requests and never end them. With 1500 of those a second on a machine with 4 processors, others can still sign in, send and receive, behind both proxies. Caddy takes 2 GB of memory then.
 
 ## Configuration
 

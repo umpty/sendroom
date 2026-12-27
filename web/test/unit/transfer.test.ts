@@ -122,6 +122,18 @@ test('strange answers are no success', async () => {
   await expect(upload({ items: [item('a', 1)], target }, () => {})).rejects.toThrow(Refusal);
   server.patch = () => [200, server.state()];
   await expect(upload({ items: [item('a', 1)], target }, () => {})).rejects.toThrow(Refusal);
+  for (const wrong of [
+    { received: 4 * megabyte + 1 },
+    { received: 10 * megabyte, size: 10 * megabyte },
+    { id: 'another' },
+  ]) {
+    server.patch = (offset, data) => [
+      200,
+      server.state({ received: offset + data.length, ...wrong }),
+    ];
+    const items = [item('a', 9 * megabyte)];
+    await expect(upload({ items, target }, () => {})).rejects.toThrow('200 strange');
+  }
   server.patch = () => [507, '{"type":"urn:sendroom:no-room"}'];
   await expect(upload({ items: [item('a', 1)], target }, () => {})).rejects.toThrow('507 no-room');
 });
@@ -162,5 +174,21 @@ describe('a server cannot change what was sent', () => {
     server.content = new Uint8Array(change(server.content));
     const damaged = { ...job, source: { ...job.source, size: server.content.length } };
     await expect(gather(run(damaged))).rejects.toThrow(ListError);
+  });
+
+  test('a list that does not fit the files', async () => {
+    const sent = await upload({ items: [item('a', 10 * chunkBytes)], target }, () => {});
+    const index = await opened(sent);
+    const files = index.files.map((file) => ({ ...file, size: 2 * file.size }));
+    const { job } = serve({ ...index, files });
+    const first = { ...job, files: job.files.map((file) => ({ ...file, size: 1 })) };
+    await expect(gather(run(first))).rejects.toThrow(ListError);
+  });
+
+  test('an answer without its last chunk', async () => {
+    const sent = await upload({ items: [item('a', 10 * chunkBytes)], target }, () => {});
+    const { job } = serve(await opened(sent));
+    server.missing = sealedBytes;
+    await expect(gather(run(job))).rejects.toThrow(ListError);
   });
 });

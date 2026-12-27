@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/umpty/sendroom/internal/api"
 	"github.com/umpty/sendroom/internal/format"
@@ -25,8 +26,6 @@ const (
 	quiet       = 90 * time.Second
 	pieceChunks = 256
 	pieceBytes  = pieceChunks * format.ChunkSize
-	// smallBody is what is sent at a time when a proxy refuses more.
-	smallBody = 512 << 10
 )
 
 // Sending is what somebody wants to send.
@@ -230,35 +229,39 @@ func (c *Client) push(ctx context.Context, wanted *Sending, from *upload, transf
 }
 
 func (c *Client) pushAll(ctx context.Context, wanted *Sending, from *upload, files io.Reader, transfer *api.Transfer) (*api.Transfer, error) {
-	place := &placement{client: c, upload: from, state: *transfer, progress: wanted.Progress, body: pieceBytes}
+	place := &placement{client: c, upload: from, state: *transfer, progress: wanted.Progress, pace: newPace(pieceBytes)}
 
 	if err := place.send(ctx, 0, slices.Concat(from.index, from.seals.Header())); err != nil {
 		return nil, err
 	}
 
-	offset := int64(len(from.index) + len(from.seals.Header()))
-	chunks := format.Chunks(from.padded())
-	plain := make([]byte, pieceBytes)
+	// One piece is made while another one is on its way.
+	work, ctx := errgroup.WithContext(ctx)
+	ready, free := make(chan piece, 1), make(chan []byte, 2) //nolint:mnd // one for each side
 
-	for first := int64(0); first < chunks; first += pieceChunks {
-		length, err := io.ReadFull(files, plain)
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-			return nil, err //nolint:wrapcheck // it names the file
-		}
+	for range cap(free) {
+		free <- make([]byte, 0, pieceChunks*format.SealedChunk)
+	}
 
-		// Before a byte leaves, it is written down what it was. After a restart the same number never seals another text.
-		if problem := from.vouch(int(first/pieceChunks), sha256.Sum256(plain[:length])); problem != nil {
-			return nil, problem
-		}
+	work.Go(func() error {
+		defer close(ready)
 
-		size := from.seals.Size(int64(length)) - int64(len(from.seals.Header()))
-		if offset+size > place.state.Received {
-			if err := place.send(ctx, offset, from.seal(first, chunks, plain[:length])); err != nil {
-				return nil, err
+		return from.make(ctx, files, transfer.Received, ready, free)
+	})
+	work.Go(func() error {
+		for one := range ready {
+			if err := place.send(ctx, one.offset, one.sealed); err != nil {
+				return err
 			}
+
+			free <- one.sealed
 		}
 
-		offset += size
+		return nil
+	})
+
+	if err := work.Wait(); err != nil {
+		return nil, err //nolint:wrapcheck // it is an error of this package
 	}
 
 	if !place.state.Complete() {
@@ -268,10 +271,47 @@ func (c *Client) pushAll(ctx context.Context, wanted *Sending, from *upload, fil
 	return &place.state, nil
 }
 
-// seal seals a piece, which starts with a certain chunk.
-func (u *upload) seal(first, chunks int64, plain []byte) []byte {
-	sealed := make([]byte, 0, pieceChunks*format.SealedChunk)
+// piece is a part of the sealed bytes, and where it belongs.
+type piece struct {
+	offset int64
+	sealed []byte
+}
 
+// make reads the files and seals them, but for the pieces that the server has already.
+func (u *upload) make(ctx context.Context, files io.Reader, received int64, ready chan<- piece, free <-chan []byte) error {
+	offset := int64(len(u.index) + len(u.seals.Header()))
+	chunks := format.Chunks(u.padded())
+	plain := make([]byte, pieceBytes)
+
+	for first := int64(0); first < chunks; first += pieceChunks {
+		length, err := io.ReadFull(files, plain)
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			return err //nolint:wrapcheck // it names the file
+		}
+
+		// Before a byte leaves, it is written down what it was. After a restart the same number never seals another text.
+		if problem := u.vouch(int(first/pieceChunks), sha256.Sum256(plain[:length])); problem != nil {
+			return problem
+		}
+
+		size := u.seals.Size(int64(length)) - int64(len(u.seals.Header()))
+		if offset+size > received {
+			select {
+			case into := <-free:
+				ready <- piece{offset, u.seal(into[:0], first, chunks, plain[:length])}
+			case <-ctx.Done():
+				return context.Cause(ctx) //nolint:wrapcheck // the reason why somebody stopped it
+			}
+		}
+
+		offset += size
+	}
+
+	return nil
+}
+
+// seal seals a piece, which starts with a certain chunk.
+func (u *upload) seal(sealed []byte, first, chunks int64, plain []byte) []byte {
 	for number := first; ; number++ {
 		chunk := plain[:min(len(plain), format.ChunkSize)]
 		plain = plain[len(chunk):]
@@ -295,8 +335,7 @@ type placement struct {
 	upload   *upload
 	state    api.Transfer
 	progress func(done, all int64)
-	// body is how much is sent at a time.
-	body int64
+	pace     *pace
 }
 
 // send brings the server to the end of a piece that starts at an offset. The bytes stay in memory until they arrived,
@@ -322,7 +361,7 @@ func (p *placement) send(ctx context.Context, offset int64, piece []byte) error 
 
 			rest := piece[p.state.Received-offset:]
 			came := p.state.Received
-			err := p.patch(ctx, rest[:min(int64(len(rest)), p.body)])
+			err := p.patch(ctx, rest[:min(len(rest), p.pace.body)])
 
 			return p.state.Received > came, err
 		})
@@ -341,19 +380,23 @@ func (p *placement) send(ctx context.Context, offset int64, piece []byte) error 
 }
 
 func (p *placement) patch(ctx context.Context, body []byte) error {
+	began := time.Now()
+
 	next, err := p.put(ctx, body)
 	if err == nil {
+		p.pace.sent(len(body), time.Since(began))
+
 		return p.move(next)
 	}
 
 	refused, foreign := errors.AsType[*answerError](err)
-	if foreign && refused.status == http.StatusRequestEntityTooLarge && p.body > smallBody {
-		p.body = smallBody
-
+	if foreign && refused.status == http.StatusRequestEntityTooLarge && p.pace.tooLarge() {
 		return &connectionError{err}
 	}
 
 	if Is(err, api.TypeOffset) || passing(err) {
+		p.pace.slower()
+
 		return p.look(ctx, err)
 	}
 
