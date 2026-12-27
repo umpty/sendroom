@@ -390,7 +390,7 @@ func flushed(t *testing.T, megabytes int) time.Duration {
 
 	took := time.Since(began)
 
-	check(t, file.Close())
+	check(t, errors.Join(file.Close(), os.Remove(file.Name())))
 
 	return took
 }
