@@ -93,24 +93,28 @@ async function read({ path, file }: Item, from: number, to: number): Promise<Uin
   throw new ChangedError(path);
 }
 
-/** Takes sealed bytes out of a stream, so many at a time, with something in front. */
-function pieces(start: Uint8Array, stream: ReadableStream<Uint8Array>): () => Promise<Blob> {
+type Block = Uint8Array<ArrayBuffer>;
+
+/** Takes sealed bytes out of a stream into a block, with something in front, and gives the part that it filled. */
+function pieces(
+  start: Uint8Array,
+  stream: ReadableStream<Uint8Array>,
+): (into: Block) => Promise<Block> {
   const reader = stream.getReader();
   let rest: Uint8Array | undefined = start;
-  return async () => {
-    const piece: Uint8Array<ArrayBuffer>[] = [];
-    let room = pieceBytes;
-    while (room > 0) {
+  return async (into) => {
+    let filled = 0;
+    while (filled < into.length) {
       rest ??= (await reader.read()).value;
       if (rest === undefined) {
         break;
       }
-      const part: Uint8Array = rest.subarray(0, room);
-      piece.push(new Uint8Array(part));
-      room -= part.length;
+      const part: Uint8Array = rest.subarray(0, into.length - filled);
+      into.set(part, filled);
+      filled += part.length;
       rest = part.length < rest.length ? rest.subarray(part.length) : undefined;
     }
-    return new Blob(piece);
+    return into.subarray(0, filled);
   };
 }
 
@@ -123,7 +127,7 @@ type Sending = {
 };
 
 /** Sends a body. Only XMLHttpRequest says in every browser how much of it is on its way. */
-function patch(sending: Sending, offset: number, body: Blob): Promise<Transfer> {
+function patch(sending: Sending, offset: number, body: Block): Promise<Transfer> {
   const { id, proof, size, progress, persistence } = sending;
   return new Promise((done, fail) => {
     const request = new XMLHttpRequest();
@@ -173,20 +177,20 @@ async function place(
   sending: Sending,
   pace: Pace,
   start: number,
-  piece: Blob,
+  piece: Block,
 ): Promise<Transfer | undefined> {
-  const end = start + piece.size;
+  const end = start + piece.length;
   let received = start;
   let state: Transfer | undefined;
   await insist(
     async (moved) => {
       while (received < end) {
         const from = received - start;
-        const body = piece.slice(from, from + pace.body);
+        const body = piece.subarray(from, from + pace.body);
         const began = performance.now();
         try {
           state = await patch(sending, received, body);
-          pace.sent(body.size, performance.now() - began);
+          pace.sent(body.length, performance.now() - began);
         } catch (error) {
           if (isTooLarge(error) && pace.tooLarge()) {
             continue;
@@ -273,16 +277,20 @@ export async function upload(
   let state: Transfer | undefined;
   let start = 0;
   try {
-    // The next piece is sealed while this one is on its way.
-    for (let next = take(); ; ) {
+    // The next piece is sealed while this one is on its way. Firefox keeps what new ones leave behind for long, so
+    // there are only two blocks, by turns.
+    const blocks = [new Uint8Array(pieceBytes), new Uint8Array(pieceBytes)] as const;
+    let turn = 0;
+    for (let next = take(blocks[0]); ; ) {
       const piece = await next;
-      if (piece.size === 0) {
+      if (piece.length === 0) {
         break;
       }
-      next = take();
+      turn = 1 - turn;
+      next = take(turn === 0 ? blocks[0] : blocks[1]);
       next.catch(() => undefined);
       state = await place(sending, pace, start, piece);
-      start += piece.size;
+      start += piece.length;
     }
   } catch (error) {
     if (error instanceof ChangedError || persistence.signal?.aborted) {

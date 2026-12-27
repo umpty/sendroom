@@ -49,11 +49,12 @@ export class FakeServer {
         }
       }
 
-      send(body: Blob): void {
-        body.arrayBuffer().then((data) => {
-          this.upload.dispatchEvent(new ProgressEvent('progress', { loaded: data.byteLength / 2 }));
+      send(body: Uint8Array): void {
+        const data = body.slice();
+        setTimeout(() => {
+          this.upload.dispatchEvent(new ProgressEvent('progress', { loaded: data.length / 2 }));
           const offset = Number(this.#headers.get('Upload-Offset'));
-          const [status, text] = server.patch(offset, new Uint8Array(data));
+          const [status, text] = server.patch(offset, data);
           this.#end(status, text);
         });
       }

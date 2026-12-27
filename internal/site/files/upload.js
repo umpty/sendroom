@@ -64,18 +64,17 @@ async function read({ path, file }, from, to) {
 function pieces(start, stream) {
 	const reader = stream.getReader();
 	let rest = start;
-	return async () => {
-		const piece = [];
-		let room = pieceBytes;
-		while (room > 0) {
+	return async (into) => {
+		let filled = 0;
+		while (filled < into.length) {
 			rest ??= (await reader.read()).value;
 			if (rest === void 0) break;
-			const part = rest.subarray(0, room);
-			piece.push(new Uint8Array(part));
-			room -= part.length;
+			const part = rest.subarray(0, into.length - filled);
+			into.set(part, filled);
+			filled += part.length;
 			rest = part.length < rest.length ? rest.subarray(part.length) : void 0;
 		}
-		return new Blob(piece);
+		return into.subarray(0, filled);
 	};
 }
 function patch(sending, offset, body) {
@@ -126,17 +125,17 @@ async function stateOf({ id, proof, persistence }) {
 	})));
 }
 async function place(sending, pace, start, piece) {
-	const end = start + piece.size;
+	const end = start + piece.length;
 	let received = start;
 	let state;
 	await insist(async (moved) => {
 		while (received < end) {
 			const from = received - start;
-			const body = piece.slice(from, from + pace.body);
+			const body = piece.subarray(from, from + pace.body);
 			const began = performance.now();
 			try {
 				state = await patch(sending, received, body);
-				pace.sent(body.size, performance.now() - began);
+				pace.sent(body.length, performance.now() - began);
 			} catch (error) {
 				if (isTooLarge(error) && pace.tooLarge()) continue;
 				pace.slower();
@@ -211,13 +210,16 @@ async function upload({ items, target }, progress, persistence = {}) {
 	let state;
 	let start = 0;
 	try {
-		for (let next = take();;) {
+		const blocks = [new Uint8Array(pieceBytes), new Uint8Array(pieceBytes)];
+		let turn = 0;
+		for (let next = take(blocks[0]);;) {
 			const piece = await next;
-			if (piece.size === 0) break;
-			next = take();
+			if (piece.length === 0) break;
+			turn = 1 - turn;
+			next = take(turn === 0 ? blocks[0] : blocks[1]);
 			next.catch(() => void 0);
 			state = await place(sending, pace, start, piece);
-			start += piece.size;
+			start += piece.length;
 		}
 	} catch (error) {
 		if (error instanceof ChangedError || persistence.signal?.aborted) await once({
