@@ -4,8 +4,6 @@
 
 Self hosted sending and receiving of large files, encrypted before they leave the sender, with uploads and downloads that resume.
 
-Not released yet.
-
 ## Install and update
 
 The server as a container, with this `compose.yaml`:
@@ -165,7 +163,7 @@ location / {
 - `Host` is needed to sign in in a browser. Write `$host:$server_port` when the public address has a port. `X-Forwarded-For` tells visitors apart, which counts for the limits of each.
 - nginx is installed with room for so few connections that strangers can take all of them. Write `worker_rlimit_nofile 65535;` at the top of `nginx.conf`, and `worker_connections 32000;` in `events`.
 - An upload is a series of requests of 16 MB at most, and of less when the connection is slow or the proxy takes no more.
-- The limits in time are for strangers who begin requests and never end them. With 1500 of those a second on a machine with 4 processors, others can still sign in, send and receive, behind both proxies. Caddy takes 2 GB of memory then.
+- The limits in time are for strangers who begin requests and never end them. With 1500 of those a second through nginx, or 500 through Caddy, others can still sign in, send and receive, on a machine with 4 processors. Caddy takes 1 GB of memory then, and 1500 a second are too many for it.
 
 ## Configuration
 

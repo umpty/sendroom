@@ -171,12 +171,15 @@ func TestStrangersDoNotStopTheOthersBehindAProxy(t *testing.T) { //nolint:parall
 	}
 
 	//nolint:paralleltest // see above
-	for name, proxy := range map[string]func(*testing.T, *world) string{"caddy": caddy, "nginx": nginx} {
+	for name, proxy := range map[string]struct {
+		start     func(*testing.T, *world) string
+		perSecond float64
+	}{"caddy": {caddy, 500}, "nginx": {nginx, 1500}} {
 		for _, test := range append([]storm{{}}, storms()...) {
 			t.Run(name+" "+test.name, func(t *testing.T) {
 				room := newWorld(t)
 				secret := room.must("", key, "add", "me")
-				root := proxy(t, room)
+				root := proxy.start(t, room)
 				trust := &tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12}
 				client := &http.Client{Timeout: patience, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: trust}}
 
@@ -194,7 +197,7 @@ func TestStrangersDoNotStopTheOthersBehindAProxy(t *testing.T) { //nolint:parall
 				})
 
 				if test.name != "" {
-					stop := test.rage(t, secureDialer(t, proxied, trust))
+					stop := test.rage(t, proxy.perSecond, secureDialer(t, proxied, trust))
 					defer func() { t.Logf("%d unfinished ones in a second", stop()) }()
 
 					time.Sleep(12 * time.Second)

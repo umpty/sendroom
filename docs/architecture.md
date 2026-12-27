@@ -153,7 +153,7 @@ This stays with strangers:
 
 - New connections in such numbers that 500 of them come before a request is complete, which is 5,000 a second when the sender is 100 ms away. That needs a firewall in front.
 
-`cmd/sendroom/strangers_linux_test.go` begins 1500 connections a second in five ways, and signs in, sends and receives beside them. `scripts/proxies.sh` does the same through Caddy and nginx, with the settings of the README.
+`cmd/sendroom/strangers_linux_test.go` begins 1500 connections a second in five ways, and signs in, sends and receives beside them. `scripts/proxies.sh` does the same through nginx, and with 500 a second through Caddy, with the settings of the README.
 
 ## Constraints
 

@@ -22,8 +22,6 @@ type storm struct {
 	name, start string
 }
 
-const perSecond = 1500
-
 func storms() []storm {
 	const path = "abcdefghijklmnopqrstuvwxya"
 
@@ -41,7 +39,7 @@ func storms() []storm {
 }
 
 // rage goes on until it is stopped, and then tells how many connections there were in a second.
-func (s storm) rage(t *testing.T, dial func() (net.Conn, error)) (stop func() int) {
+func (s storm) rage(t *testing.T, perSecond float64, dial func() (net.Conn, error)) (stop func() int) {
 	t.Helper()
 
 	var (
@@ -207,7 +205,7 @@ func TestStrangersDoNotStopTheOthers(t *testing.T) {
 			room := newWorld(t)
 			room.login()
 
-			stop := test.rage(t, func() (net.Conn, error) {
+			stop := test.rage(t, 1500, func() (net.Conn, error) {
 				return (&net.Dialer{Timeout: patience}).DialContext(t.Context(), "tcp", strings.TrimPrefix(room.address, "http://"))
 			})
 
