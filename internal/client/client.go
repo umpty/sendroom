@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/umpty/sendroom/internal/api"
@@ -126,21 +127,36 @@ type call struct {
 	moving func(done int)
 }
 
-// watched is a body that says how far it is.
+// watched is a body that says how far it is. The transport may read on after it gave an answer, when it has given up on
+// a connection, but the bytes and who is told belong to somebody else by then.
 type watched struct {
-	*bytes.Reader
-
+	mutex  sync.Mutex
+	rest   *bytes.Reader
 	moving func(done int)
 }
 
 func (w *watched) Read(into []byte) (int, error) {
-	count, err := w.Reader.Read(into)
-	w.moving(int(w.Size()) - w.Len())
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	if w.rest == nil {
+		return 0, http.ErrBodyReadAfterClose
+	}
+
+	count, err := w.rest.Read(into)
+	w.moving(int(w.rest.Size()) - w.rest.Len())
 
 	return count, err //nolint:wrapcheck // io.EOF has to stay what it is
 }
 
-func (*watched) Close() error { return nil }
+func (w *watched) Close() error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+
+	w.rest = nil
+
+	return nil
+}
 
 // ask sends a question once and returns the answer when it is a success.
 func (c *Client) ask(ctx context.Context, one *call) (*http.Response, error) {
@@ -150,8 +166,10 @@ func (c *Client) ask(ctx context.Context, one *call) (*http.Response, error) {
 	}
 
 	if one.moving != nil {
-		request.GetBody = func() (io.ReadCloser, error) { return &watched{bytes.NewReader(one.body), one.moving}, nil }
-		request.Body = &watched{bytes.NewReader(one.body), one.moving}
+		body := &watched{rest: bytes.NewReader(one.body), moving: one.moving}
+		defer body.Close() //nolint:errcheck // it has nothing to say
+
+		request.Body, request.GetBody = body, nil
 	}
 
 	maps.Copy(request.Header, one.header)
