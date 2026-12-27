@@ -12,11 +12,11 @@ import {
 } from './api.ts';
 import { encode, enter, hash, newId, newSecret } from './encoding.ts';
 import { type Entry, newIndex, recipientOf, sealIndex, seconds, total } from './list.ts';
+import { Pace } from './pace.ts';
 import { ChangedError, Interruption, Refusal } from './problem.ts';
 import { padded } from './size.ts';
 
 const pieceBytes = 16 * 1024 * 1024;
-const smallBody = 512 * 1024;
 const readBytes = 1024 * 1024;
 const quiet = 90_000;
 
@@ -169,22 +169,29 @@ async function stateOf({ id, proof, persistence }: Sending): Promise<Transfer> {
 }
 
 /** Sends one piece. It stays in memory until all of it arrived, so that whatever goes again is the same. */
-async function place(sending: Sending, start: number, piece: Blob): Promise<Transfer | undefined> {
+async function place(
+  sending: Sending,
+  pace: Pace,
+  start: number,
+  piece: Blob,
+): Promise<Transfer | undefined> {
   const end = start + piece.size;
   let received = start;
-  let most = pieceBytes;
   let state: Transfer | undefined;
   await insist(
     async (moved) => {
       while (received < end) {
         const from = received - start;
+        const body = piece.slice(from, from + pace.body);
+        const began = performance.now();
         try {
-          state = await patch(sending, received, piece.slice(from, from + most));
+          state = await patch(sending, received, body);
+          pace.sent(body.size, performance.now() - began);
         } catch (error) {
-          if (isTooLarge(error) && most > smallBody) {
-            most = smallBody;
+          if (isTooLarge(error) && pace.tooLarge()) {
             continue;
           }
+          pace.slower();
           const broken = error instanceof Interruption;
           if (!broken && !(error instanceof Refusal && error.kind === 'offset')) {
             throw error;
@@ -262,6 +269,7 @@ export async function upload(
   );
 
   const take = pieces(list, sealed);
+  const pace = new Pace(pieceBytes);
   let state: Transfer | undefined;
   let start = 0;
   try {
@@ -273,7 +281,7 @@ export async function upload(
       }
       next = take();
       next.catch(() => undefined);
-      state = await place(sending, start, piece);
+      state = await place(sending, pace, start, piece);
       start += piece.size;
     }
   } catch (error) {

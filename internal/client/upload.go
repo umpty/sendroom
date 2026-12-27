@@ -25,8 +25,6 @@ const (
 	quiet       = 90 * time.Second
 	pieceChunks = 256
 	pieceBytes  = pieceChunks * format.ChunkSize
-	// smallBody is what is sent at a time when a proxy refuses more.
-	smallBody = 512 << 10
 )
 
 // Sending is what somebody wants to send.
@@ -230,7 +228,7 @@ func (c *Client) push(ctx context.Context, wanted *Sending, from *upload, transf
 }
 
 func (c *Client) pushAll(ctx context.Context, wanted *Sending, from *upload, files io.Reader, transfer *api.Transfer) (*api.Transfer, error) {
-	place := &placement{client: c, upload: from, state: *transfer, progress: wanted.Progress, body: pieceBytes}
+	place := &placement{client: c, upload: from, state: *transfer, progress: wanted.Progress, pace: newPace(pieceBytes)}
 
 	if err := place.send(ctx, 0, slices.Concat(from.index, from.seals.Header())); err != nil {
 		return nil, err
@@ -295,8 +293,7 @@ type placement struct {
 	upload   *upload
 	state    api.Transfer
 	progress func(done, all int64)
-	// body is how much is sent at a time.
-	body int64
+	pace     *pace
 }
 
 // send brings the server to the end of a piece that starts at an offset. The bytes stay in memory until they arrived,
@@ -322,7 +319,7 @@ func (p *placement) send(ctx context.Context, offset int64, piece []byte) error 
 
 			rest := piece[p.state.Received-offset:]
 			came := p.state.Received
-			err := p.patch(ctx, rest[:min(int64(len(rest)), p.body)])
+			err := p.patch(ctx, rest[:min(len(rest), p.pace.body)])
 
 			return p.state.Received > came, err
 		})
@@ -341,19 +338,23 @@ func (p *placement) send(ctx context.Context, offset int64, piece []byte) error 
 }
 
 func (p *placement) patch(ctx context.Context, body []byte) error {
+	began := time.Now()
+
 	next, err := p.put(ctx, body)
 	if err == nil {
+		p.pace.sent(len(body), time.Since(began))
+
 		return p.move(next)
 	}
 
 	refused, foreign := errors.AsType[*answerError](err)
-	if foreign && refused.status == http.StatusRequestEntityTooLarge && p.body > smallBody {
-		p.body = smallBody
-
+	if foreign && refused.status == http.StatusRequestEntityTooLarge && p.pace.tooLarge() {
 		return &connectionError{err}
 	}
 
 	if Is(err, api.TypeOffset) || passing(err) {
+		p.pace.slower()
+
 		return p.look(ctx, err)
 	}
 

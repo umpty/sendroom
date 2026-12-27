@@ -1,0 +1,50 @@
+name: extra
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - cmd/**
+      - internal/**
+      - scripts/**
+      - Dockerfile
+      - README.md
+      - project.mk
+      - .github/workflows/extra.yml
+  schedule:
+    - cron: "17 3 * * 3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - run: |
+          sudo mkdir /mnt/small
+          sudo mount -t tmpfs -o "size=64m,uid=$(id -u)" tmpfs /mnt/small
+          curl -fsSL "https://github.com/str4d/rage/releases/download/v$VERSION/rage-v$VERSION-x86_64-linux.tar.gz" -o "$RUNNER_TEMP/rage.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/rage.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/rage.tar.gz" -C "$RUNNER_TEMP"
+        env:
+          VERSION: 0.13.0
+          SHA256: b1b17f1be957953f92540527cbf1deca282a58cba780221d5762483580d4a7af
+      - run: make extra
+        env:
+          SENDROOM_SMALL_DISK: /mnt/small
+          SENDROOM_OTHER_AGE: ${{ runner.temp }}/rage/rage
+          CPUS: 4
+          MEMORY: 12g

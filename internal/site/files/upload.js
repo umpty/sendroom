@@ -1,9 +1,33 @@
 import { C as Refusal, b as ChangedError, c as once, d as refusal, l as parse, o as insist, r as bytes, u as readTransfer, v as url, w as wordFor, x as Interruption } from "./api.js";
 import { a as sealIndex, f as Encrypter, l as padded, o as seconds, p as identityToRecipient, s as total, t as newIndex } from "./list.js";
 import { a as newId, n as enter, o as newSecret, r as hash, t as encode } from "./encoding.js";
+// src/pace.ts
+var firstBody = 1048576;
+var smallestBody = 524288;
+var shortTime = 2e3;
+var longTime = 5e3;
+var Pace = class {
+	#most;
+	body = firstBody;
+	constructor(most) {
+		this.#most = most;
+	}
+	sent(size, took) {
+		if (took > longTime) this.slower();
+		else if (took < shortTime && size === this.body) this.body = Math.min(2 * this.body, this.#most);
+	}
+	slower() {
+		this.body = Math.max(this.body / 2, smallestBody);
+	}
+	tooLarge() {
+		if (this.body <= smallestBody) return false;
+		this.slower();
+		this.#most = this.body;
+		return true;
+	}
+};
 // src/upload.ts
 var pieceBytes = 16777216;
-var smallBody = 524288;
 var readBytes = 1048576;
 var quiet = 9e4;
 function contentOf(items, size) {
@@ -101,21 +125,21 @@ async function stateOf({ id, proof, persistence }) {
 		signal: persistence.signal
 	})));
 }
-async function place(sending, start, piece) {
+async function place(sending, pace, start, piece) {
 	const end = start + piece.size;
 	let received = start;
-	let most = pieceBytes;
 	let state;
 	await insist(async (moved) => {
 		while (received < end) {
 			const from = received - start;
+			const body = piece.slice(from, from + pace.body);
+			const began = performance.now();
 			try {
-				state = await patch(sending, received, piece.slice(from, from + most));
+				state = await patch(sending, received, body);
+				pace.sent(body.size, performance.now() - began);
 			} catch (error) {
-				if (isTooLarge(error) && most > smallBody) {
-					most = smallBody;
-					continue;
-				}
+				if (isTooLarge(error) && pace.tooLarge()) continue;
+				pace.slower();
 				const broken = error instanceof Interruption;
 				if (!broken && !(error instanceof Refusal && error.kind === "offset")) throw error;
 				state = await stateOf(sending);
@@ -183,6 +207,7 @@ async function upload({ items, target }, progress, persistence = {}) {
 		upload_hash: hash(proof)
 	}, room.access);
 	const take = pieces(list, sealed);
+	const pace = new Pace(pieceBytes);
 	let state;
 	let start = 0;
 	try {
@@ -191,7 +216,7 @@ async function upload({ items, target }, progress, persistence = {}) {
 			if (piece.size === 0) break;
 			next = take();
 			next.catch(() => void 0);
-			state = await place(sending, start, piece);
+			state = await place(sending, pace, start, piece);
 			start += piece.size;
 		}
 	} catch (error) {
