@@ -228,7 +228,8 @@ export async function signIn(page: Page, address: string, key: string): Promise<
   await visit(page, address);
   await page.getByLabel('Key').fill(key);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('button', { name: 'Choose files' })).toBeVisible();
+  // The script shows this one, so from here on it listens.
+  await expect(page.getByRole('button', { name: 'Choose a folder' })).toBeVisible();
 }
 
 /** Checks what is on the page now with axe, in light and in dark. */

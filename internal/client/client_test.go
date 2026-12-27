@@ -562,6 +562,9 @@ func TestAListThatDoesNotFitTheFiles(t *testing.T) {
 	received.Index.Files[0].Size = 1
 	assert.Is(t, "less than was sent", received.Save(t.Context(), target, func(int64, int64) {}), format.ErrDamage)
 
+	inside := filepath.Join(target, "new", "one")
+	assert.Is(t, "into a new directory", received.Save(t.Context(), inside, func(int64, int64) {}), format.ErrDamage)
+
 	received.Index.Files[0].Size = 1 << 60
 	err := received.Save(t.Context(), target, func(int64, int64) {})
 	assert.True(t, "more than there is room for", err != nil && strings.Contains(err.Error(), "no room"))
