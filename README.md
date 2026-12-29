@@ -65,7 +65,7 @@ In another terminal, make a key for everybody who may send:
 sendroom key add anna
 ```
 
-Anna opens `http://127.0.0.1:8080`, signs in with the key that this printed, chooses files and gets a link. Whoever opens the link saves the files, one by one or all of them as an archive. Neither of them needs anything but a browser. Files of 5 GB went through Chrome, Firefox and Safari without filling the memory. [What was measured](docs/browsers.md). An upload in a browser goes on after a break as long as its page stays open, and a reload starts it again. A reload also starts a download again, but in the same tab it does not count twice.
+Anna opens `http://127.0.0.1:8080`, signs in with the key that this printed, chooses files and gets a link. Whoever opens the link saves the files, one by one or all of them as an archive. Neither of them needs anything but a browser. Chrome, Firefox and Safari send and save files of many gigabytes without filling the memory, see [browsers](docs/browsers.md). An upload in a browser goes on after a break as long as its page stays open, and a reload starts it again. A reload also starts a download again, but in the same tab it does not count twice.
 
 ### On the command line
 
@@ -163,7 +163,7 @@ location / {
 - `Host` is needed to sign in in a browser. Write `$host:$server_port` when the public address has a port. `X-Forwarded-For` tells visitors apart, which counts for the limits of each.
 - nginx is installed with room for so few connections that strangers can take all of them. Write `worker_rlimit_nofile 65535;` at the top of `nginx.conf`, and `worker_connections 32000;` in `events`.
 - An upload is a series of requests of 16 MB at most, and of less when the connection is slow or the proxy takes no more.
-- The limits in time are for strangers who begin requests and never end them. With 1500 of those a second through nginx, or 500 through Caddy, others can still sign in, send and receive, on a machine with 4 processors. Caddy takes 1 GB of memory then, and 1500 a second are too many for it.
+- The limits in time are for strangers who begin requests and never end them. Under a large flood of them Caddy takes about 1 GB of memory, and nginx stands a larger one than Caddy.
 
 ## Configuration
 
