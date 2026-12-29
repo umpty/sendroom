@@ -83,7 +83,7 @@ No page can write a file where the user wants it, in all browsers. There are thr
 2. **Over the disk.** A worker writes the opened bytes to the private storage of the page, and the page hands that file to the browser. It needs room for the file twice. The copy is deleted after a quarter of an hour, because nobody tells the page when the browser is done, or when somebody opens a page an hour later or more.
 3. **In memory**, up to 256 MB.
 
-Otherwise the page says that the file is too large for this browser, and shows the command. [browsers.md](browsers.md) has what was measured.
+Otherwise the page says that the file is too large for this browser, and shows the command. [browsers.md](browsers.md) says how each browser saves.
 
 ### Deleting
 
